@@ -29,8 +29,10 @@ function TarjetaEvento({ evento, distanciaKm = null, mostrarPagina = true }) {
   return (
     // La tarjeta entera lleva al detalle salvo la acción de abajo, que va
     // aparte: un botón no puede ir adentro de un link. El borde se marca igual
-    // al pasar el mouse o con el foco en el link.
-    <div className="group flex flex-col min-w-0 bg-white border border-borde rounded-2xl overflow-hidden transition-colors hover:border-verde has-[a:focus-visible]:border-verde">
+    // al pasar el mouse o con el foco en el link. Ocupa todo el alto de su
+    // celda y el contenido estira: en una fila, la acción de todas las
+    // tarjetas queda a la misma altura, pegada abajo.
+    <div className="group flex flex-col h-full min-w-0 bg-white border border-borde rounded-2xl overflow-hidden transition-colors hover:border-verde has-[a:focus-visible]:border-verde">
       <Link
         to={`/evento/${evento.id}`}
         className="flex flex-col flex-1 min-w-0 focus-visible:outline-none"
@@ -97,7 +99,7 @@ function TarjetaEvento({ evento, distanciaKm = null, mostrarPagina = true }) {
         </div>
       </Link>
 
-      <AccionDeEvento evento={evento} color={VERDE} className="px-5 pb-5" />
+      <AccionDeEvento evento={evento} color={VERDE} className="mt-auto px-5 pb-5" />
     </div>
   );
 }

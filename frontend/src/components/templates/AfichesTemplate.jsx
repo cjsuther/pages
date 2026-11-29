@@ -128,7 +128,7 @@ function AfichesTemplate({ page }) {
               ) : group.type === 'eventos' ? (
                 // Una sola columna: el afiche grande es el punto de esta
                 // plantilla. De a dos se leería como la de tarjetas.
-                <div className="grid grid-cols-1 gap-4">
+                <div className="grid items-stretch grid-cols-1 gap-4">
                   {[...(group.links || []), ...(group.collaborated_events || [])].sort((a, b) => {
                     const dateA = new Date(a.event_date + ' ' + (a.event_time || '00:00'));
                     const dateB = new Date(b.event_date + ' ' + (b.event_time || '00:00'));
@@ -140,34 +140,38 @@ function AfichesTemplate({ page }) {
                     <div
                       key={(link.is_collaborated ? 'c-' : '') + link.id}
                       onClick={() => setModalEvent(link)}
-                      className="rounded-2xl p-2 shadow-lg transition hover:-translate-y-0.5 cursor-pointer relative"
+                      className="rounded-2xl p-2 shadow-lg transition hover:-translate-y-0.5 cursor-pointer relative flex flex-col gap-2 h-full"
                       style={estiloMarco}
                     >
                       <BotonEnlaceDirecto href={`/evento/${link.id}`} colores={colores} className={POSICION_ENLACE} />
-                      <img
-                        src={link.image_url ?? 'https://images.pexels.com/photos/1190298/pexels-photo-1190298.jpeg?auto=compress&cs=tinysrgb&w=800'}
-                        alt={link.text}
-                        className="w-full aspect-[1080/1350] object-cover rounded-xl"
-                      />
-                      <h3 className="font-black uppercase tracking-wide text-center text-sm px-1 pt-2">{link.text}</h3>
-                      {(link.event_date || link.event_time) && (
-                        <p className="opacity-80 text-center text-xs px-1">
-                          🗓️ {link.event_date && new Date(link.event_date + ' ' + link.event_time).toLocaleDateString('es-AR', {
-                              timeZone: 'America/Argentina/Buenos_Aires',
-                              day: '2-digit',
-                              month: '2-digit',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              hour12: false,
-                            })}
-                        </p>
-                      )}
-                      <div className="text-center">
-                        <PrecioEvento evento={link} enTarjeta className="mt-1" />
+                      {/* El contenido estira y la acción queda abajo: en una fila, los
+                          botones de todas las tarjetas a la misma altura. */}
+                      <div className="flex-1 min-w-0">
+                        <img
+                          src={link.image_url ?? 'https://images.pexels.com/photos/1190298/pexels-photo-1190298.jpeg?auto=compress&cs=tinysrgb&w=800'}
+                          alt={link.text}
+                          className="w-full aspect-[1080/1350] object-cover rounded-xl"
+                        />
+                        <h3 className="font-black uppercase tracking-wide text-center text-sm px-1 pt-2">{link.text}</h3>
+                        {(link.event_date || link.event_time) && (
+                          <p className="opacity-80 text-center text-xs px-1">
+                            🗓️ {link.event_date && new Date(link.event_date + ' ' + link.event_time).toLocaleDateString('es-AR', {
+                                timeZone: 'America/Argentina/Buenos_Aires',
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                hour12: false,
+                              })}
+                          </p>
+                        )}
+                        <div className="text-center">
+                          <PrecioEvento evento={link} enTarjeta className="mt-1" />
+                        </div>
+                        <EventCollaborators event={link} currentPageId={page.id} color={primaryColor} />
                       </div>
-                      <EventCollaborators event={link} currentPageId={page.id} color={primaryColor} />
-                      <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-2 px-1 pb-1" />
+                      <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-auto px-1 pb-1" />
                     </div>
                   ))}
                 </div>
@@ -176,26 +180,28 @@ function AfichesTemplate({ page }) {
                 // El botón de comprar no va con el color de botones: por
                 // defecto es el acento, el mismo del marco, y desaparecería.
                 // Va invertido, con el color que se lee sobre el marco.
-                <div className="grid grid-cols-1 gap-4">
+                <div className="grid items-stretch grid-cols-1 gap-4">
                   {(group.links || []).map((producto, i, productos) => (
                     <div
                       key={producto.id}
                       {...tarjetaQueAbre(() => setModalProducto({ productos, inicial: i }))}
                       aria-label={producto.text}
-                      className="rounded-2xl p-2 shadow-lg transition hover:-translate-y-0.5 cursor-pointer relative"
+                      className="rounded-2xl p-2 shadow-lg transition hover:-translate-y-0.5 cursor-pointer relative flex flex-col gap-2 h-full"
                       style={estiloMarco}
                     >
                       <BotonEnlaceDirecto href={linkDeProducto(producto.id)} colores={colores} className={POSICION_ENLACE} />
-                      {producto.image_url && (
-                        <img
-                          src={producto.image_url}
-                          alt={producto.text}
-                          className="w-full aspect-[1080/1350] object-cover rounded-xl"
-                        />
-                      )}
-                      <h3 className="font-black uppercase tracking-wide text-center text-sm px-1 pt-2">{producto.text}</h3>
-                      <p className="opacity-80 text-center text-xs px-1">{describirPrecio(producto.precio)}</p>
-                      <div className="flex justify-center pt-2 pb-1">
+                      <div className="flex-1 min-w-0">
+                        {producto.image_url && (
+                          <img
+                            src={producto.image_url}
+                            alt={producto.text}
+                            className="w-full aspect-[1080/1350] object-cover rounded-xl"
+                          />
+                        )}
+                        <h3 className="font-black uppercase tracking-wide text-center text-sm px-1 pt-2">{producto.text}</h3>
+                        <p className="opacity-80 text-center text-xs px-1">{describirPrecio(producto.precio)}</p>
+                      </div>
+                      <div className="mt-auto flex justify-center pb-1">
                         <BotonComprar
                           producto={producto}
                           colores={colores}
