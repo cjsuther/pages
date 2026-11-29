@@ -12,6 +12,13 @@ import { renderConProviders } from '../../helpers/render';
  * mismo contenido; sólo cambia la maqueta. Estas comprobaciones corren contra
  * todas para que una no se quede atrás cuando se toque otra.
  */
+/**
+ * El modal del detalle de un evento. La tarjeta también ofrece comprar o ir
+ * al link, así que lo que es del detalle se busca adentro del modal.
+ */
+const enElDetalle = (titulo = 'Mi Evento') =>
+  within(screen.getByRole('heading', { level: 2, name: titulo }).closest('.fixed'));
+
 const PLANTILLAS = [
   ['MinimalTemplate', MinimalTemplate],
   ['ModernTemplate', ModernTemplate],
@@ -144,7 +151,7 @@ describe.each(PLANTILLAS)('%s — modales', (nombre, Plantilla) => {
     it('respeta el texto propio del botón', () => {
       abrir({ url_text: 'Comprar entradas' });
 
-      expect(screen.getByRole('link', { name: 'Comprar entradas' })).toBeInTheDocument();
+      expect(enElDetalle().getByRole('link', { name: 'Comprar entradas' })).toBeInTheDocument();
       expect(screen.queryByText('Más información →')).not.toBeInTheDocument();
     });
 

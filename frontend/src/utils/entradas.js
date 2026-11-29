@@ -121,3 +121,24 @@ export function conVariosPrecios(entradas) {
 
   return new Set(entradas.tipos.map((t) => Number(t.precio))).size > 1;
 }
+
+/**
+ * El link que el organizador cargó en un evento, si es uno que se puede abrir.
+ *
+ * Sólo http(s): el campo es texto libre, y un `javascript:` o un "www.algo"
+ * sin protocolo no son links que convenga ofrecer como botón.
+ *
+ * @returns {string|null}
+ */
+export function linkDelEvento(evento) {
+  const url = evento && typeof evento.url === 'string' ? evento.url.trim() : '';
+
+  return /^https?:\/\/\S+$/i.test(url) ? url : null;
+}
+
+/** El texto del botón del link: el que se cargó, o el de siempre. */
+export function textoDelLink(evento) {
+  const texto = evento && typeof evento.url_text === 'string' ? evento.url_text.trim() : '';
+
+  return texto || 'Más información';
+}

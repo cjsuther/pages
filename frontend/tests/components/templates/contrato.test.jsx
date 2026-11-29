@@ -64,6 +64,13 @@ const caja = (container) => container.querySelector(`[class*="${ANCHO_COLUMNA}"]
 const fondo = (container) => container.querySelector('[style*="background-image"]');
 
 /** Busca un enlace por su destino, sin depender de cómo se maquete el texto. */
+/**
+ * El modal del detalle de un evento. La tarjeta también ofrece comprar o ir
+ * al link, así que lo que es del detalle se busca adentro del modal.
+ */
+const enElDetalle = (titulo = 'Mi Evento') =>
+  within(screen.getByRole('heading', { level: 2, name: titulo }).closest('.fixed'));
+
 const porHref = (href) =>
   screen.getAllByRole('link').find((a) => a.getAttribute('href') === href);
 
@@ -903,7 +910,7 @@ describe.each(PLANTILLAS)('%s', (nombre, Plantilla) => {
       abrir();
 
       expect(screen.getAllByText(/Desde.*1\.500/)).toHaveLength(1);
-      expect(screen.getByRole('button', { name: /COMPRAR ENTRADAS/ })).toBeInTheDocument();
+      expect(enElDetalle().getByRole('button', { name: /COMPRAR ENTRADAS/ })).toBeInTheDocument();
     });
 
     /** "Desde $X" al lado de "Agotado" invita a pensar que todavía hay. */
@@ -963,7 +970,7 @@ describe.each(PLANTILLAS)('%s', (nombre, Plantilla) => {
       renderConProviders(<Plantilla page={conEntradas(conVenta)} />);
       abrirElEvento();
 
-      expect(screen.getByRole('button', { name: /COMPRAR ENTRADAS/ })).toBeInTheDocument();
+      expect(enElDetalle().getByRole('button', { name: /COMPRAR ENTRADAS/ })).toBeInTheDocument();
     });
 
     /**
@@ -982,7 +989,7 @@ describe.each(PLANTILLAS)('%s', (nombre, Plantilla) => {
       renderConProviders(<Plantilla page={conEntradas({ ...conVenta, es_gratis: true, precio: 0 })} />);
       abrirElEvento();
 
-      expect(screen.getByRole('button', { name: /RESERVAR LUGAR/ })).toBeInTheDocument();
+      expect(enElDetalle().getByRole('button', { name: /RESERVAR LUGAR/ })).toBeInTheDocument();
     });
 
     it('agotado no deja comprar y tampoco devuelve el link', () => {
@@ -1004,7 +1011,7 @@ describe.each(PLANTILLAS)('%s', (nombre, Plantilla) => {
       renderConProviders(<Plantilla page={conEntradas(conVenta)} />);
       abrirElEvento();
 
-      fireEvent.click(screen.getByRole('button', { name: /COMPRAR ENTRADAS/ }));
+      fireEvent.click(enElDetalle().getByRole('button', { name: /COMPRAR ENTRADAS/ }));
 
       expect(screen.getByLabelText('NOMBRE Y APELLIDO')).toBeInTheDocument();
     });
@@ -1193,7 +1200,7 @@ describe.each(PLANTILLAS)('%s', (nombre, Plantilla) => {
       );
       abrir();
 
-      const boton = screen.getByRole('button', { name: /COMPRAR ENTRADAS/ });
+      const boton = enElDetalle().getByRole('button', { name: /COMPRAR ENTRADAS/ });
 
       expect(boton.style.backgroundColor).toBe('rgb(59, 130, 246)');
       expect(boton.style.color).not.toBe(boton.style.backgroundColor);

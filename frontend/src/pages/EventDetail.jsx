@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router';
 import { Calendar, MapPin, ExternalLink, ArrowLeft } from 'lucide-react';
 import { AuthContext } from '../App';
 import BotonCompartir from '../components/BotonCompartir';
-import BotonEntradas, { vendeEntradas } from '../components/BotonEntradas';
+import BotonEntradas, { vendeEntradas, LinkDelEvento } from '../components/BotonEntradas';
 import FondoDeLaCaja from '../components/FondoDeLaCaja';
 import PrecioEvento from '../components/PrecioEvento';
 import RezonarBadge from '../components/RezonarBadge';
@@ -175,17 +175,14 @@ function EventDetail() {
 
         <BotonEntradas evento={event} color={colores.boton} />
 
-        {event.url && !vendeEntradas(event) && (
-          <a
-            href={event.url}
-            target="_blank"
-            rel="noopener noreferrer"
+        {!vendeEntradas(event) && (
+          <LinkDelEvento
+            evento={event}
             className="mt-8 inline-flex items-center gap-2 rounded-full px-6 py-3 font-semibold transition-opacity hover:opacity-85"
             style={{ backgroundColor: colores.boton, color: textoSobre(colores.boton, colores.texto) }}
           >
-            <ExternalLink className="w-4 h-4" />
-            {event.url_text || 'Más información'}
-          </a>
+            <ExternalLink className="w-4 h-4" aria-hidden="true" />
+          </LinkDelEvento>
         )}
 
         <div className="mt-6">

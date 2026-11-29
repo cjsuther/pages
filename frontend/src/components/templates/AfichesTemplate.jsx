@@ -5,7 +5,7 @@ import FollowButton from '../FollowButton';
 import EventCollaborators from '../EventCollaborators';
 import FollowersPopup from '../FollowersPopup';
 import RedesSociales from '../RedesSociales';
-import BotonEntradas, { vendeEntradas } from '../BotonEntradas';
+import BotonEntradas, { vendeEntradas, AccionDeEvento } from '../BotonEntradas';
 import PrecioEvento from '../PrecioEvento';
 import RezonarBadge from '../RezonarBadge';
 import Sugerencias from '../Sugerencias';
@@ -167,6 +167,7 @@ function AfichesTemplate({ page }) {
                         <PrecioEvento evento={link} enTarjeta className="mt-1" />
                       </div>
                       <EventCollaborators event={link} currentPageId={page.id} color={primaryColor} />
+                      <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-2 px-1 pb-1" />
                     </div>
                   ))}
                 </div>
