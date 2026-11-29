@@ -6,7 +6,7 @@ import FollowButton from '../FollowButton';
 import EventCollaborators from '../EventCollaborators';
 import FollowersPopup from '../FollowersPopup';
 import RedesSociales from '../RedesSociales';
-import BotonEntradas, { vendeEntradas } from '../BotonEntradas';
+import BotonEntradas, { vendeEntradas, AccionDeEvento } from '../BotonEntradas';
 import PrecioEvento from '../PrecioEvento';
 import RezonarBadge from '../RezonarBadge';
 import Sugerencias from '../Sugerencias';
@@ -146,6 +146,7 @@ function MinimalTemplate({ page }) {
                     )}
                     <PrecioEvento evento={link} enTarjeta className="mt-2" />
                     <EventCollaborators event={link} currentPageId={page.id} color={page.primary_color || '#3b82f6'} />
+                    <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-3" />
                   </div>
                 ))}
               </div>

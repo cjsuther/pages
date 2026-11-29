@@ -42,6 +42,7 @@ class FeedHandler
             SELECT
                 l.id,
                 l.url,
+                l.url_text,
                 l.text,
                 l.image_url,
                 l.description,
@@ -52,6 +53,7 @@ class FeedHandler
                 l.event_longitude,
                 l.event_maps_url,
                 ' . PrecioDeReferencia::COLUMNA . ',
+                ' . PrecioDeReferencia::VENDE . ',
                 1 as is_event,
                 p.id as page_id,
                 p.title as page_title,
@@ -79,6 +81,9 @@ class FeedHandler
         $stmt->execute(array_merge([$req->userId(), $req->userId(), Fechas::hoy()], $paramsDePrecio));
 
         $eventos = self::filtrar(PrecioDeReferencia::completar($stmt->fetchAll(PDO::FETCH_ASSOC)));
+        // Después de filtrar: la disponibilidad se pregunta sólo por lo que
+        // se va a mostrar.
+        $eventos = Entradas::enListado($db, $eventos);
         $eventos = self::ordenar($eventos, $sortBy, $sortOrder);
 
         return Response::ok([

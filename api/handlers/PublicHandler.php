@@ -517,7 +517,7 @@ class PublicHandler
             $stmt = $db->prepare("
                 SELECT l.*, lg.page_id, p.url_slug as page_slug, p.title as page_title,
                        p.profile_image as page_image, u.name as owner_name, u.email as owner_email,
-                       " . PrecioDeReferencia::COLUMNA . "
+                       " . PrecioDeReferencia::COLUMNA . ", " . PrecioDeReferencia::VENDE . "
                 FROM links l
                 JOIN link_groups lg ON l.group_id = lg.id
                 JOIN pages p ON lg.page_id = p.id
@@ -532,7 +532,11 @@ class PublicHandler
             ");
             $stmt->execute($params);
 
-            return Response::ok(['events' => PrecioDeReferencia::completar($stmt->fetchAll())]);
+            // Con la disponibilidad, la tarjeta ofrece la compra sin pasar
+            // por la ficha del evento.
+            $eventos = Entradas::enListado($db, PrecioDeReferencia::completar($stmt->fetchAll()));
+
+            return Response::ok(['events' => $eventos]);
 
         } catch (Exception $e) {
             return Response::serverError($e->getMessage());
@@ -576,8 +580,8 @@ class PublicHandler
 
             $stmt = $db->prepare("
                 SELECT l.id, l.text as title, l.description, l.image_url, l.event_date as item_date,
-                       l.event_time, l.event_address, p.url_slug as slug,
-                       " . PrecioDeReferencia::COLUMNA . "
+                       l.event_time, l.event_address, l.url, l.url_text, p.url_slug as slug,
+                       " . PrecioDeReferencia::COLUMNA . ", " . PrecioDeReferencia::VENDE . "
                 FROM links l
                 JOIN link_groups lg ON l.group_id = lg.id
                 JOIN pages p ON lg.page_id = p.id
@@ -590,7 +594,7 @@ class PublicHandler
             ");
             $stmt->execute([$termino, $termino, $termino]);
 
-            foreach (PrecioDeReferencia::completar($stmt->fetchAll()) as $event) {
+            foreach (Entradas::enListado($db, PrecioDeReferencia::completar($stmt->fetchAll())) as $event) {
                 $event['type'] = 'event';
                 $results[] = $event;
             }
