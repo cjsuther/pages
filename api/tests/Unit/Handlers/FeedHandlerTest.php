@@ -74,6 +74,28 @@ class FeedHandlerTest extends HandlerTestCase
         $this->assertStringContainsString(\PrecioDeReferencia::JOIN, $this->db->callsFor('FROM page_followers pf')[0]['sql']);
     }
 
+    /** La tarjeta del feed ofrece comprar igual que la ficha. */
+    public function testTraeLaDisponibilidadDeLosQueVenden()
+    {
+        $this->db->onSelect('FROM page_followers pf', [[
+            'id' => 1, 'page_id' => 3, 'is_event' => 1, 'event_date' => '2030-01-01', 'event_time' => null,
+            'event_latitude' => null, 'event_longitude' => null, 'notify_all_events' => 1, 'max_distance_km' => null,
+            'user_latitude' => null, 'user_longitude' => null, 'precio_referencia' => '1000.00', 'vende_entradas' => 1,
+        ]]);
+        $this->db->onSelect('FROM event_ticketing WHERE link_id = ?', [[
+            'activo' => 1, 'capacidad' => 10, 'precio' => 1000, 'moneda' => 'ARS', 'max_por_compra' => 4,
+        ]]);
+        $this->db->onSelect('FROM ticket_orders', [['0']]);
+
+        $res = FeedHandler::events($this->db, $this->get([], $this->user(9)));
+        $sql = $this->db->callsFor('FROM page_followers pf')[0]['sql'];
+
+        $this->assertTrue($res->body['events'][0]['entradas']['activo']);
+        $this->assertArrayNotHasKey('vende_entradas', $res->body['events'][0]);
+        $this->assertStringContainsString(\PrecioDeReferencia::VENDE, $sql);
+        $this->assertStringContainsString('l.url_text', $sql);
+    }
+
     public function testFiltraPorPrecioEnLaConsulta()
     {
         FeedHandler::events($this->db, $this->get(['precio' => 'hasta:10000'], $this->user(9)));

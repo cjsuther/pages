@@ -706,6 +706,61 @@ class PublicHandlerTest extends HandlerTestCase
         $this->assertStringContainsString(\PrecioDeReferencia::JOIN, $this->db->callsFor('FROM links l JOIN link_groups lg')[0]['sql']);
     }
 
+    // ------------------------------------- entradas en los listados (tarjeta)
+
+    /**
+     * La tarjeta de la home ofrece comprar sin pasar por el detalle: necesita
+     * la misma disponibilidad que la ficha, y sólo se pregunta por los que
+     * venden.
+     */
+    public function testRecentEventsTraeLaDisponibilidadSoloDeLosQueVenden()
+    {
+        $this->db->onSelect('FROM links l JOIN link_groups lg', [
+            ['id' => 1, 'text' => 'Vende', 'vende_entradas' => 1],
+            ['id' => 2, 'text' => 'No vende', 'vende_entradas' => 0, 'url' => 'https://afuera.example'],
+        ]);
+        $this->db->onSelect('FROM event_ticketing WHERE link_id = ?', [[
+            'activo' => 1, 'capacidad' => 50, 'precio' => 1000, 'moneda' => 'ARS', 'max_por_compra' => 4,
+        ]]);
+        $this->db->onSelect('FROM ticket_orders', [['0']]);
+
+        $res = PublicHandler::recentEvents($this->db, $this->get());
+        $eventos = $res->body['events'];
+
+        $this->assertTrue($eventos[0]['entradas']['activo']);
+        $this->assertNull($eventos[1]['entradas']);
+        $this->assertSame('https://afuera.example', $eventos[1]['url']);
+        $this->assertSame(1, $this->db->countCalls('FROM event_ticketing WHERE link_id = ?'), 'sólo el que vende');
+        $this->assertSame([1], $this->db->paramsFor('FROM event_ticketing WHERE link_id = ?'));
+        $this->assertArrayNotHasKey('vende_entradas', $eventos[0]);
+        $this->assertStringContainsString(\PrecioDeReferencia::VENDE, $this->db->callsFor('FROM links l JOIN link_groups lg')[0]['sql']);
+    }
+
+    public function testRecentEventsSinEventosQueVendanNoConsultaLaVenta()
+    {
+        $this->db->onSelect('FROM links l JOIN link_groups lg', [['id' => 1, 'vende_entradas' => 0]]);
+
+        PublicHandler::recentEvents($this->db, $this->get());
+
+        $this->assertSame(0, $this->db->countCalls('FROM event_ticketing'));
+    }
+
+    public function testSearchTraeLaDisponibilidadYElLinkDeLosEventos()
+    {
+        $this->db->onSelect('FROM links l JOIN link_groups lg', [['id' => 100, 'title' => 'Recital', 'vende_entradas' => 1]]);
+        $this->db->onSelect('FROM event_ticketing WHERE link_id = ?', [[
+            'activo' => 1, 'capacidad' => 0, 'precio' => 1000, 'moneda' => 'ARS', 'max_por_compra' => 4,
+        ]]);
+        $this->db->onSelect('FROM ticket_orders', [['0']]);
+
+        $res = PublicHandler::search($this->db, $this->get(['q' => 'rock']));
+        $sql = $this->db->callsFor('FROM links l JOIN link_groups lg')[0]['sql'];
+
+        $this->assertTrue($res->body['results'][0]['entradas']['agotado']);
+        $this->assertStringContainsString('l.url, l.url_text', $sql);
+        $this->assertStringContainsString(\PrecioDeReferencia::VENDE, $sql);
+    }
+
     public function testEventsTraeElPrecioDeReferencia()
     {
         $this->db->onSelect('FROM links l JOIN link_groups lg', [['id' => 1, 'precio_referencia' => '8000.00']]);

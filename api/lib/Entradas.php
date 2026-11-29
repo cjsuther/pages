@@ -387,6 +387,30 @@ class Entradas
     }
 
     /**
+     * La disponibilidad de cada evento de un listado, en `entradas`.
+     *
+     * Es la misma que trae la página pública y el detalle, para que la
+     * tarjeta ofrezca la compra con las mismas reglas que la ficha. Sólo se
+     * pregunta por los que tienen la marca `vende_entradas`
+     * (PrecioDeReferencia::VENDE); el resto sale con `entradas` en null. La
+     * marca no viaja en la respuesta.
+     *
+     * @param array[] $eventos filas con `id` y `vende_entradas`
+     * @return array[]
+     */
+    public static function enListado($db, array $eventos)
+    {
+        foreach ($eventos as $i => $evento) {
+            $vende = !empty($evento['vende_entradas']);
+            unset($eventos[$i]['vende_entradas']);
+
+            $eventos[$i]['entradas'] = $vende ? self::disponibilidad($db, $evento['id']) : null;
+        }
+
+        return $eventos;
+    }
+
+    /**
      * Las tasas con las que se le suman las comisiones a quien compra en este
      * evento, o null si las absorbe el organizador.
      */

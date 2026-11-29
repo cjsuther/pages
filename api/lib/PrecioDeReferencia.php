@@ -27,6 +27,14 @@ class PrecioDeReferencia
     /** EXPRESION como columna del SELECT. */
     const COLUMNA = self::EXPRESION . ' AS precio_referencia';
 
+    /**
+     * Si el evento vende entradas por acá, sacado del mismo JOIN. Los listados
+     * lo usan para pedir la disponibilidad sólo de los que venden: la mayoría
+     * de los eventos —los importados, los que cobran en otro lado— no la
+     * necesitan, y preguntarla igual era una consulta de más por evento.
+     */
+    const VENDE = '(pr_venta.link_id IS NOT NULL) AS vende_entradas';
+
     /** Tope del filtro "hasta": nadie busca entradas de más de esto. */
     const MAXIMO_FILTRO = 100000000;
 
