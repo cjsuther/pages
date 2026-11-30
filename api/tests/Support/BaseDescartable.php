@@ -78,10 +78,12 @@ class BaseDescartable
             PDO::ATTR_EMULATE_PREPARES => false,
         ]);
         $db->exec("SET SESSION sql_mode = '" . self::SQL_MODE . "'");
-        // Producción corre PHP y MariaDB en UTC; la base descartable tomaría la
-        // zona del sistema. Con zonas distintas, lo que escribe PHP y compara
-        // NOW() —el vencimiento de una reserva— se corre varias horas.
-        $db->exec("SET time_zone = '+00:00'");
+        // Producción corre PHP y MariaDB en la misma zona (UTC); la base
+        // descartable tomaría la del sistema. Con zonas distintas, lo que
+        // escribe PHP y compara NOW() —el vencimiento de una reserva— se corre
+        // varias horas. Se sigue a la zona de PHP (UTC en el CI) para poder
+        // simular la noche argentina con -d date.timezone=Pacific/Kiritimati.
+        $db->exec("SET time_zone = '" . date('P') . "'");
 
         return $db;
     }

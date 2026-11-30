@@ -3,9 +3,9 @@
 namespace Tests\Integration;
 
 use Entradas;
-use Fechas;
 use ProductosDigitales;
 use SugerenciasHandler;
+use Tests\Support\Dias;
 use Tests\Support\IntegracionTestCase;
 
 /**
@@ -55,7 +55,7 @@ class SugerenciasTest extends IntegracionTestCase
     {
         return $this->evento($this->grupos[$pageId]['eventos'], array_merge([
             'text' => $titulo,
-            'event_date' => date('Y-m-d', strtotime(sprintf('%+d days', $dias), strtotime(Fechas::hoy()))),
+            'event_date' => Dias::relativo($dias),
         ], $datos));
     }
 
@@ -308,7 +308,7 @@ class SugerenciasTest extends IntegracionTestCase
             ],
             [
                 'tipo' => 'evento', 'id' => $evento, 'text' => 'Otro show', 'image_url' => null,
-                'event_date' => date('Y-m-d', strtotime('+5 days', strtotime(Fechas::hoy()))), 'event_time' => '21:00:00', 'page_title' => 'La Sala',
+                'event_date' => Dias::relativo(5), 'event_time' => '21:00:00', 'page_title' => 'La Sala',
                 'precio_referencia' => 8000.0,
             ],
         ], $sugerencias);

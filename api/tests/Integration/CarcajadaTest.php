@@ -3,7 +3,7 @@
 namespace Tests\Integration;
 
 use CarcajadaHandler;
-use Fechas;
+use Tests\Support\Dias;
 use Tests\Support\IntegracionTestCase;
 
 /**
@@ -37,7 +37,7 @@ class CarcajadaTest extends IntegracionTestCase
     {
         return $this->insertar('carcajada_shows', array_merge([
             'ciclo_id' => $this->cicloId,
-            'fecha' => date('Y-m-d', strtotime(Fechas::hoy() . " $dias days")),
+            'fecha' => Dias::relativo($dias),
             'hora' => '21:00:00',
             'lugar' => 'Humboldt 1574',
         ], $datos));

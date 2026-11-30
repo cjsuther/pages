@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Lib;
 
+use Tests\Support\Dias;
 use Tests\Support\HandlerTestCase;
 use VentasCompartidas;
 
@@ -93,7 +94,7 @@ class VentasCompartidasTest extends HandlerTestCase
     {
         $this->hayEvento();
         $this->hayTotales();
-        $ayer = date('Y-m-d', strtotime(\Fechas::hoy() . ' -1 day'));
+        $ayer = Dias::relativo(-1);
         $this->db->onSelect('DATE(pagada_en)', [['dia' => $ayer, 'vendidas' => '12']]);
 
         $ritmo = VentasCompartidas::estado($this->db, 100)['ritmo'];
