@@ -285,8 +285,10 @@ class PagesHandler
                 } elseif ($group['type'] == 'productos') {
                     $group['links'] = ProductosDigitales::delGrupo($db, $group['id']);
                 } else {
-                    $stmt = $db->prepare("SELECT *, (event_date <> '0000-00-00' AND event_date < CURDATE()) as event_due FROM links WHERE group_id = ? ORDER BY position, id");
-                    $stmt->execute([$group['id']]);
+                    // Pasado es antes de hoy en Argentina: CURDATE() es el día
+                    // del servidor (UTC), que a las 21 ya es mañana.
+                    $stmt = $db->prepare("SELECT *, (event_date <> '0000-00-00' AND event_date < ?) as event_due FROM links WHERE group_id = ? ORDER BY position, id");
+                    $stmt->execute([Fechas::hoy(), $group['id']]);
                     $group['links'] = $stmt->fetchAll();
                 }
             }
@@ -311,8 +313,8 @@ class PagesHandler
 
     private static function linksDeEvento($db, $groupId)
     {
-        $stmt = $db->prepare("SELECT *, (event_date <> '0000-00-00' AND event_date < CURDATE()) as event_due FROM links WHERE group_id = ? ORDER BY event_date, id");
-        $stmt->execute([$groupId]);
+        $stmt = $db->prepare("SELECT *, (event_date <> '0000-00-00' AND event_date < ?) as event_due FROM links WHERE group_id = ? ORDER BY event_date, id");
+        $stmt->execute([Fechas::hoy(), $groupId]);
         $links = $stmt->fetchAll();
 
         foreach ($links as &$link) {
@@ -338,14 +340,14 @@ class PagesHandler
         $stmt = $db->prepare("
             SELECT l.*, ec.id as collaboration_id, ec.requester_page_id,
                 rp.title as source_page_title, rp.url_slug as source_page_slug, rp.profile_image as source_page_image,
-                (l.event_date <> '0000-00-00' AND l.event_date < CURDATE()) as event_due
+                (l.event_date <> '0000-00-00' AND l.event_date < ?) as event_due
             FROM event_collaborations ec
             JOIN links l ON ec.link_id = l.id
             JOIN pages rp ON ec.requester_page_id = rp.id
             WHERE ec.collaborator_group_id = ? AND ec.status = 'accepted'
             ORDER BY l.event_date, l.id
         ");
-        $stmt->execute([$groupId]);
+        $stmt->execute([Fechas::hoy(), $groupId]);
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }

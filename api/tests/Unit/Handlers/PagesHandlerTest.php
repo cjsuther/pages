@@ -506,6 +506,34 @@ class PagesHandlerTest extends HandlerTestCase
         $this->assertStringContainsString("ec.status = 'accepted'", $sql);
     }
 
+    /**
+     * "Pasado" es antes de hoy en Argentina. Con CURDATE() (UTC), a las 21 los
+     * shows de esa noche ya figuraban como pasados en el editor.
+     */
+    public function testVerMarcaLoPasadoContraLaFechaDeArgentina()
+    {
+        $this->autorizarPagina();
+        $this->db->onSelect('SELECT * FROM pages WHERE id = ?', [['id' => 5]]);
+        $this->db->onSelect('SELECT * FROM link_groups WHERE page_id = ?', [
+            ['id' => 10, 'type' => 'eventos'],
+            ['id' => 11, 'type' => 'links'],
+        ]);
+
+        PagesHandler::detail($this->db, $this->get(['id' => '5'], $this->user()));
+
+        $consultas = [
+            'FROM links WHERE group_id = ? ORDER BY event_date' => 10,
+            'FROM event_collaborations ec JOIN links l' => 10,
+            'FROM links WHERE group_id = ? ORDER BY position' => 11,
+        ];
+
+        foreach ($consultas as $fragmento => $grupo) {
+            $llamada = $this->db->callsFor($fragmento)[0];
+            $this->assertStringNotContainsString('CURDATE()', $llamada['sql'], $fragmento);
+            $this->assertSame([\Fechas::hoy(), $grupo], $llamada['params'], $fragmento);
+        }
+    }
+
     public function testVerNoUsaConsultasDeEventoEnGruposNormales()
     {
         $this->autorizarPagina();

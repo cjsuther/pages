@@ -5,6 +5,7 @@ import { AuthContext } from '../App';
 import { Boton, Campo, Selector, Tarjeta, Rotulo, Aviso, Cargando, Chip } from '../components/ui';
 import EditorSimple from '../components/EditorSimple';
 import { fechaLarga } from '../utils/carcajada';
+import { hoyEnArgentina } from '../utils/fechas';
 import { useRecorte } from '../hooks/useRecorte';
 
 const TIPOS_DE_FOTO = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -82,7 +83,7 @@ function Show() {
 
   const enElShow = show.lineup.map((l) => l.comediante_id);
   const disponibles = comediantes.filter((c) => !enElShow.includes(c.id));
-  const paso = show.fecha < new Date().toISOString().slice(0, 10);
+  const paso = show.fecha < hoyEnArgentina();
 
   return (
     <div className="space-y-6">

@@ -4,6 +4,7 @@ namespace Tests\Unit\Lib;
 
 use EstadosDePedidos;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\Dias;
 use Tests\Support\FakePdo;
 
 /**
@@ -409,5 +410,18 @@ class EstadosDePedidosTest extends TestCase
         ]);
 
         $this->assertSame(['2026-10-30 10:00:00', null, null, '2026-10-31 10:00:00'], array_column($linea, 'fecha'));
+    }
+
+    /**
+     * Sin fecha explícita, "hoy" es el de Argentina: el servidor en UTC, a la
+     * noche, rechazaba como pasada una entrega de ayer (que se acepta).
+     */
+    public function testSinHoyExplicitoSeUsaLaFechaDeArgentina()
+    {
+        list(, $error) = EstadosDePedidos::datos('con_fecha', ['fecha' => Dias::relativo(-1)]);
+        $this->assertNull($error, 'ayer en Argentina todavía se acepta');
+
+        list(, $error) = EstadosDePedidos::datos('con_fecha', ['fecha' => Dias::relativo(-2)]);
+        $this->assertSame('La fecha de entrega ya pasó', $error);
     }
 }

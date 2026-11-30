@@ -4,6 +4,7 @@ import { Plus, Loader2, Users, Star } from 'lucide-react';
 import { AuthContext } from '../App';
 import { Boton, Campo, Selector, Tarjeta, Rotulo, Aviso, Cargando, Chip } from '../components/ui';
 import { fechaLarga } from '../utils/carcajada';
+import { hoyEnArgentina } from '../utils/fechas';
 import QrDelShow from './QrDelShow';
 
 /**
@@ -79,7 +80,7 @@ function Shows() {
 
   if (cargando) return <Cargando />;
 
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyEnArgentina();
 
   return (
     <div className="space-y-6">

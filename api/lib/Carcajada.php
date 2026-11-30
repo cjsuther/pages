@@ -137,8 +137,10 @@ class Carcajada
             ? (int) $datos['egreso_anio']
             : null;
 
-        if ($egreso !== null && ($egreso < self::PRIMER_EGRESO || $egreso > (int) date('Y'))) {
-            return ['ok' => false, 'error' => 'El año de egreso tiene que estar entre ' . self::PRIMER_EGRESO . ' y ' . date('Y')];
+        $anioActual = (int) Fechas::ahora()->format('Y');
+
+        if ($egreso !== null && ($egreso < self::PRIMER_EGRESO || $egreso > $anioActual)) {
+            return ['ok' => false, 'error' => 'El año de egreso tiene que estar entre ' . self::PRIMER_EGRESO . ' y ' . $anioActual];
         }
 
         $material = isset($datos['material']) ? trim((string) $datos['material']) : '';

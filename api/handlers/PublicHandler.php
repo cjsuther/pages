@@ -420,15 +420,19 @@ class PublicHandler
         return Response::ok(['events' => PrecioDeReferencia::completar($stmt->fetchAll())]);
     }
 
-    /** @return array{0: string, 1: string} Fechas ISO de inicio y fin del rango por defecto. */
+    /**
+     * Fechas ISO de inicio y fin del rango por defecto: desde hoy en
+     * Argentina. Con la fecha del servidor (UTC), después de las 21 el rango
+     * arrancaba mañana y los shows de esa noche no salían.
+     *
+     * @param string|null $hoy Y-m-d, para los tests
+     * @return array{0: string, 1: string}
+     */
     public static function rangoPorDefecto($hoy = null)
     {
-        $hoy = $hoy === null ? time() : $hoy;
+        $hoy = $hoy === null ? Fechas::hoy() : $hoy;
 
-        return [
-            date('Y-m-d', $hoy),
-            date('Y-m-d', strtotime('+' . self::DIAS_RANGO_EVENTOS . ' days', $hoy)),
-        ];
+        return [$hoy, Fechas::sumarDias($hoy, self::DIAS_RANGO_EVENTOS)];
     }
 
     // -------------------------------------------------------------- followers

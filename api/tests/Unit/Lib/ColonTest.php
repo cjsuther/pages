@@ -3,6 +3,7 @@
 namespace Tests\Unit\Lib;
 
 use Colon;
+use Fechas;
 use Geocodificador;
 use PHPUnit\Framework\TestCase;
 
@@ -286,5 +287,19 @@ class ColonTest extends TestCase
         $colon = new Colon(function () { return ''; }, $this->geoFalso($pedidas));
 
         $this->assertSame([], $colon->eventos([], new \stdClass()));
+    }
+
+    /** A las 22:30 del 30 de noviembre en Argentina sigue siendo noviembre. */
+    public function testElMesActualEsElDeArgentina()
+    {
+        $this->assertSame([2026, 11], Colon::mesActual('2026-12-01 01:30:00'));
+        $this->assertSame([2026, 12], Colon::mesActual('2026-12-01 03:00:00'));
+    }
+
+    public function testSinMomentoEsElMesDeHoyEnArgentina()
+    {
+        $ahora = Fechas::ahora();
+
+        $this->assertSame([(int) $ahora->format('Y'), (int) $ahora->format('n')], Colon::mesActual());
     }
 }

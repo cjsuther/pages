@@ -164,4 +164,29 @@ describe('Show (armado)', () => {
       expect(screen.getByLabelText('Nombre')).toHaveValue('Luli');
     });
   });
+
+  describe('evaluación', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** A las 22:30 de Argentina el show de esa noche está en curso, no pasó. */
+    it('no aparece en el show de esta noche, aunque en UTC ya sea mañana', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-10-03T01:30:00Z'));
+
+      await montar({ ...SHOW, fecha: '2026-10-02' });
+
+      expect(screen.queryByLabelText('Puntaje')).not.toBeInTheDocument();
+    });
+
+    it('aparece pasada la medianoche de Argentina', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-10-03T03:30:00Z'));
+
+      await montar({ ...SHOW, fecha: '2026-10-02' });
+
+      expect(screen.getAllByLabelText('Puntaje').length).toBeGreaterThan(0);
+    });
+  });
 });

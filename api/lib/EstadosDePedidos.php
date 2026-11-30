@@ -94,7 +94,7 @@ class EstadosDePedidos
     public static function datos($hacia, array $entrada, $hoy = null)
     {
         if ($hacia === 'con_fecha') {
-            return self::datosDeFecha($entrada, $hoy === null ? date('Y-m-d') : $hoy);
+            return self::datosDeFecha($entrada, $hoy === null ? Fechas::hoy() : $hoy);
         }
 
         if ($hacia === 'enviado') {
