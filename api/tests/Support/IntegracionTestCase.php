@@ -140,7 +140,7 @@ abstract class IntegracionTestCase extends TestCase
             'text' => 'Show de prueba',
             'url' => '',
             'position' => 0,
-            'event_date' => date('Y-m-d', strtotime('+10 days')),
+            'event_date' => Dias::relativo(10),
             'event_time' => '21:00:00',
             'event_address' => 'Av. Corrientes 1234, CABA',
         ], $datos));

@@ -4,6 +4,7 @@ namespace Tests\Integration;
 
 use FeedHandler;
 use PublicHandler;
+use Tests\Support\Dias;
 use Tests\Support\IntegracionTestCase;
 
 /**
@@ -53,7 +54,7 @@ class PreciosTest extends IntegracionTestCase
 
     private function dentroDe($dias)
     {
-        return date('Y-m-d', strtotime("+$dias days"));
+        return Dias::relativo($dias);
     }
 
     /** Los precios esperados de todos los eventos, por título. */

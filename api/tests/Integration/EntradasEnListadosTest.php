@@ -4,6 +4,7 @@ namespace Tests\Integration;
 
 use FeedHandler;
 use PublicHandler;
+use Tests\Support\Dias;
 use Tests\Support\IntegracionTestCase;
 
 /**
@@ -39,7 +40,7 @@ class EntradasEnListadosTest extends IntegracionTestCase
 
     private function dentroDe($dias)
     {
-        return date('Y-m-d', strtotime("+$dias days"));
+        return Dias::relativo($dias);
     }
 
     private function porTitulo(array $eventos, $campo)
