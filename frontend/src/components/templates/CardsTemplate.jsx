@@ -123,7 +123,7 @@ function CardsTemplate({ page }) {
               ) : group.type === 'eventos' ? (
                 // Dos columnas, como la galería: son tarjetas con foto vertical
                 // y se leen igual de a pares.
-                <div className="grid grid-cols-2 gap-6">
+                <div className="grid items-stretch grid-cols-2 gap-6">
                   {[...(group.links || []), ...(group.collaborated_events || [])].sort((a, b) => {
                     const dateA = new Date(a.event_date + ' ' + (a.event_time || '00:00'));
                     const dateB = new Date(b.event_date + ' ' + (b.event_time || '00:00'));
@@ -135,61 +135,67 @@ function CardsTemplate({ page }) {
                     <div
                       key={(link.is_collaborated ? 'c-' : '') + link.id}
                       onClick={() => setModalEvent(link)}
-                      className="rounded-lg p-4 sm:p-6 shadow-md hover:shadow-xl transition cursor-pointer relative"
+                      className="rounded-lg p-4 sm:p-6 shadow-md hover:shadow-xl transition cursor-pointer relative flex flex-col gap-3 h-full"
                       style={tarjetaStyle}
                     >
                       <BotonEnlaceDirecto href={`/evento/${link.id}`} colores={colores} className={POSICION_ENLACE} />
-                      <img
-                        src={link.image_url ?? 'https://images.pexels.com/photos/1190298/pexels-photo-1190298.jpeg?auto=compress&cs=tinysrgb&w=800'}
-                        alt={link.text}
-                        className="w-full aspect-[1080/1350] object-cover rounded-lg mb-4"
-                      />
-                      <h3 className="font-bold text-base sm:text-xl mb-2">{link.text}</h3>
-                      {(link.event_date || link.event_time) && (
-                        <p className="opacity-60">
-                          🗓️ {link.event_date && new Date(link.event_date + ' ' + link.event_time).toLocaleDateString('es-AR', {
-                              timeZone: 'America/Argentina/Buenos_Aires',
-                              day: '2-digit',
-                              month: '2-digit',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              hour12: false,
-                            })}
-                        </p>
-                      )}
-                      <PrecioEvento evento={link} enTarjeta className="mt-2" />
-                      <EventCollaborators event={link} currentPageId={page.id} color={primaryColor} />
-                      <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-3" />
+                      {/* El contenido estira y la acción queda abajo: en una fila, los
+                          botones de todas las tarjetas a la misma altura. */}
+                      <div className="flex-1 min-w-0">
+                        <img
+                          src={link.image_url ?? 'https://images.pexels.com/photos/1190298/pexels-photo-1190298.jpeg?auto=compress&cs=tinysrgb&w=800'}
+                          alt={link.text}
+                          className="w-full aspect-[1080/1350] object-cover rounded-lg mb-4"
+                        />
+                        <h3 className="font-bold text-base sm:text-xl mb-2">{link.text}</h3>
+                        {(link.event_date || link.event_time) && (
+                          <p className="opacity-60">
+                            🗓️ {link.event_date && new Date(link.event_date + ' ' + link.event_time).toLocaleDateString('es-AR', {
+                                timeZone: 'America/Argentina/Buenos_Aires',
+                                day: '2-digit',
+                                month: '2-digit',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                hour12: false,
+                              })}
+                          </p>
+                        )}
+                        <PrecioEvento evento={link} enTarjeta className="mt-2" />
+                        <EventCollaborators event={link} currentPageId={page.id} color={primaryColor} />
+                      </div>
+                      <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-auto" />
                     </div>
                   ))}
                 </div>
               ) : group.type === 'productos' ? (
                 // Como los eventos, con el precio en lugar de la fecha.
-                <div className="grid grid-cols-2 gap-6">
+                <div className="grid items-stretch grid-cols-2 gap-6">
                   {(group.links || []).map((producto, i, productos) => (
                     <div
                       key={producto.id}
                       {...tarjetaQueAbre(() => setModalProducto({ productos, inicial: i }))}
                       aria-label={producto.text}
-                      className="rounded-lg p-4 sm:p-6 shadow-md hover:shadow-xl transition cursor-pointer relative"
+                      className="rounded-lg p-4 sm:p-6 shadow-md hover:shadow-xl transition cursor-pointer relative flex flex-col gap-3 h-full"
                       style={tarjetaStyle}
                     >
                       <BotonEnlaceDirecto href={linkDeProducto(producto.id)} colores={colores} className={POSICION_ENLACE} />
-                      {producto.image_url && (
-                        <img
-                          src={producto.image_url}
-                          alt={producto.text}
-                          className="w-full aspect-[1080/1350] object-cover rounded-lg mb-4"
-                        />
-                      )}
-                      <h3 className="font-bold text-base sm:text-xl mb-2">{producto.text}</h3>
-                      <p className="opacity-60">{describirPrecio(producto.precio)}</p>
+                      <div className="flex-1 min-w-0">
+                        {producto.image_url && (
+                          <img
+                            src={producto.image_url}
+                            alt={producto.text}
+                            className="w-full aspect-[1080/1350] object-cover rounded-lg mb-4"
+                          />
+                        )}
+                        <h3 className="font-bold text-base sm:text-xl mb-2">{producto.text}</h3>
+                        <p className="opacity-60">{describirPrecio(producto.precio)}</p>
+                      </div>
                       <BotonComprar
                         producto={producto}
                         colores={colores}
                         onComprar={() => setModalProducto({ productos, inicial: i, comprar: true })}
-                        className="mt-3 w-full px-3 py-1.5 rounded-lg text-xs sm:text-sm"
+                        className="mt-auto w-full px-3 py-1.5 rounded-lg text-xs sm:text-sm"
                       />
                     </div>
                   ))}

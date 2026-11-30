@@ -406,7 +406,7 @@ function Home() {
               {eventosResultado.length > 0 && (
                 <div>
                   <Rotulo className="block mb-4">Fechas</Rotulo>
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid items-stretch sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {eventosResultado.map((evento) => (
                       <TarjetaEvento
                         key={`e-${evento.id}`}
@@ -601,7 +601,7 @@ function Home() {
                 )}
               </Tarjeta>
             ) : (
-              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              <div className="grid items-stretch sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {eventosVisibles.map(({ evento, distancia }) => (
                   <TarjetaEvento
                     key={evento.id}

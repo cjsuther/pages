@@ -130,7 +130,12 @@ describe.each(PLANTILLAS)('%s', (nombre, Plantilla) => {
     });
 
     const tarjetaDe = (nombre) => screen.getByRole('button', { name: nombre });
-    const tarjetaDelEvento = () => screen.getByAltText('Mi Evento').parentElement;
+    // En las plantillas de grilla la imagen va dentro del contenido, que crece
+    // para dejar la acción abajo; en la de píldoras es hija de la fila.
+    const tarjetaDelEvento = () => {
+      const imagen = screen.getByAltText('Mi Evento');
+      return imagen.closest('.h-full') ?? imagen.parentElement;
+    };
     const elDetalle = () => screen.getAllByRole('dialog').find((d) => d.getAttribute('aria-label'));
 
     it('muestra el grupo con la imagen, el título y el precio de cada producto', () => {

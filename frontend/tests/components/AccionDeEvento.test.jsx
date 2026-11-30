@@ -6,6 +6,9 @@ import { AccionDeEvento, LinkDelEvento } from '../../src/components/BotonEntrada
 import TarjetaEvento from '../../src/components/TarjetaEvento';
 import ModernTemplate from '../../src/components/templates/ModernTemplate';
 import AfichesTemplate from '../../src/components/templates/AfichesTemplate';
+import CardsTemplate from '../../src/components/templates/CardsTemplate';
+import MinimalTemplate from '../../src/components/templates/MinimalTemplate';
+import CondensedTemplate from '../../src/components/templates/CondensedTemplate';
 import { trackEvent } from '../../src/utils/analytics';
 
 vi.mock('../../src/utils/analytics', () => ({
@@ -246,7 +249,10 @@ describe('tarjeta de evento en la página pública', () => {
   });
 
   it.each([
+    ['MinimalTemplate', MinimalTemplate],
     ['ModernTemplate', ModernTemplate],
+    ['CardsTemplate', CardsTemplate],
+    ['CondensedTemplate', CondensedTemplate],
     ['AfichesTemplate', AfichesTemplate],
   ])('%s: comprar desde la tarjeta no abre el detalle', (nombre, Plantilla) => {
     renderConProviders(<Plantilla page={pagina(link({ entradas: CON_VENTA }))} />);
@@ -275,5 +281,106 @@ describe('tarjeta de evento en la página pública', () => {
 
     expect(enlace).toHaveAttribute('rel', 'noopener noreferrer');
     expect(screen.queryByRole('heading', { level: 2, name: 'Mi Evento' })).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * En una fila de tarjetas con textos de distinto largo, la acción de todas
+ * queda a la misma altura, pegada abajo: la grilla estira las tarjetas, la
+ * tarjeta es una columna que ocupa toda la celda, el contenido crece y la
+ * acción se empuja al fondo. jsdom no calcula el layout, así que se mira que
+ * cada pieza tenga su clase.
+ */
+describe('la acción queda pegada al fondo de la tarjeta', () => {
+  function esperarAlineada(accion, { grilla = true } = {}) {
+    const tarjeta = accion.parentElement;
+
+    expect(accion).toHaveClass('mt-auto');
+    expect(tarjeta).toHaveClass('flex', 'flex-col', 'h-full');
+    // El contenido es el hermano anterior que crece (el enlace directo de
+    // las plantillas va en absoluto y no cuenta).
+    const contenido = [...tarjeta.children].filter((hijo) => hijo !== accion && hijo.classList.contains('flex-1'));
+    expect(contenido).toHaveLength(1);
+    if (grilla) {
+      expect(tarjeta.parentElement).toHaveClass('grid', 'items-stretch');
+    }
+  }
+
+  const accionDe = (boton) => boton.closest('.mt-auto');
+
+  describe('TarjetaEvento', () => {
+    const enGrilla = (...eventos) => renderConProviders(
+      <div className="grid items-stretch sm:grid-cols-2">
+        {eventos.map((evento) => <TarjetaEvento key={evento.id} evento={{ ...EVENTO, ...evento }} />)}
+      </div>,
+    );
+
+    it('con botón de compra', () => {
+      enGrilla({ entradas: CON_VENTA });
+
+      esperarAlineada(accionDe(screen.getByRole('button', { name: /COMPRAR ENTRADAS/ })));
+    });
+
+    it('con el link del evento', () => {
+      enGrilla({ url: 'https://ticketera.example', url_text: 'Entradas' });
+
+      esperarAlineada(accionDe(screen.getByRole('link', { name: 'Entradas' })));
+    });
+
+    it('con la franja de agotado', () => {
+      enGrilla({ entradas: { ...CON_VENTA, agotado: true, disponibles: 0 } });
+
+      esperarAlineada(accionDe(screen.getByText('Agotado')));
+    });
+
+    it('sin acción la tarjeta igual ocupa la celda y el detalle crece', () => {
+      const { container } = enGrilla({ id: 1, text: 'Un título bastante más largo que el otro, en dos renglones' }, { id: 2 });
+
+      const tarjetas = [...container.firstChild.children];
+      expect(tarjetas).toHaveLength(2);
+      tarjetas.forEach((tarjeta) => {
+        expect(tarjeta).toHaveClass('flex', 'flex-col', 'h-full');
+        expect(tarjeta.children).toHaveLength(1);
+        expect(tarjeta.firstChild).toHaveClass('flex-1');
+      });
+    });
+  });
+
+  describe('páginas públicas', () => {
+    const pagina = (links) => ({
+      id: 1,
+      title: 'La Sala',
+      url_slug: 'la-sala',
+      background_color: '#ffffff',
+      text_color: '#111111',
+      primary_color: '#3b82f6',
+      groups: [{ id: 20, title: 'Agenda', type: 'eventos', collaborated_events: [], links }],
+    });
+    const evento = (overrides) => ({ text: 'Mi Evento', url: '', event_date: '2030-01-01', event_time: '21:00', ...overrides });
+
+    // La de píldoras es una lista de filas, no una grilla: no hay tarjetas
+    // vecinas con las que alinear, y la acción va centrada en la fila.
+    it.each([
+      ['MinimalTemplate', MinimalTemplate],
+      ['ModernTemplate', ModernTemplate],
+      ['CardsTemplate', CardsTemplate],
+      ['AfichesTemplate', AfichesTemplate],
+    ])('%s: botón, link y finalizado al fondo; sin acción no se rompe', (nombre, Plantilla) => {
+      renderConProviders(<Plantilla page={pagina([
+        evento({ id: 1, text: 'Un título larguísimo que ocupa varios renglones en la tarjeta', entradas: CON_VENTA }),
+        evento({ id: 2, url: 'https://ticketera.example', url_text: 'Entradas' }),
+        evento({ id: 3, event_due: 1 }),
+        evento({ id: 4, text: 'Sin acción' }),
+      ])} />);
+
+      esperarAlineada(accionDe(screen.getByRole('button', { name: /COMPRAR ENTRADAS/ })));
+      esperarAlineada(accionDe(screen.getByRole('link', { name: 'Entradas' })));
+      esperarAlineada(accionDe(screen.getByText('Finalizado')));
+
+      const sinAccion = screen.getByRole('heading', { level: 3, name: 'Sin acción' }).closest('.h-full');
+      expect(sinAccion).toHaveClass('flex', 'flex-col');
+      expect(sinAccion.querySelector('.mt-auto')).toBeNull();
+      expect(sinAccion.querySelector('.flex-1')).toContainElement(screen.getByRole('heading', { level: 3, name: 'Sin acción' }));
+    });
   });
 });
