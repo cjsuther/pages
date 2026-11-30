@@ -158,29 +158,33 @@ class VentasCompartidas
      */
     private static function ritmo($db, $linkId)
     {
+        // Los días son los de Argentina, no los del servidor: con CURDATE() y
+        // DATE(pagada_en), lo vendido entre las 21 y la medianoche quedaba
+        // anotado al día siguiente (y no aparecía en la columna de hoy). Se
+        // agrupa por hora en la base y cada hora se asigna a su día acá.
+        $hoy = Fechas::hoy();
+        $primerDia = Fechas::sumarDias($hoy, -(self::DIAS_DE_RITMO - 1));
+
         $stmt = $db->prepare("
-            SELECT DATE(pagada_en) AS dia, SUM(cantidad) AS vendidas
+            SELECT DATE_FORMAT(pagada_en, '%Y-%m-%d %H:00:00') AS hora, SUM(cantidad) AS vendidas
             FROM ticket_orders
             WHERE link_id = ? AND estado = 'pagada' AND origen = 'venta' AND pagada_en IS NOT NULL
-              AND pagada_en >= (CURDATE() - INTERVAL " . (self::DIAS_DE_RITMO - 1) . " DAY)
-            GROUP BY DATE(pagada_en)
+              AND pagada_en >= ?
+            GROUP BY hora
         ");
-        $stmt->execute([(int) $linkId]);
+        $stmt->execute([(int) $linkId, Fechas::inicioDelDia($primerDia)]);
 
         $porDia = [];
 
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $fila) {
-            $porDia[$fila['dia']] = (int) $fila['vendidas'];
+            $dia = Fechas::diaDe($fila['hora']);
+            $porDia[$dia] = (isset($porDia[$dia]) ? $porDia[$dia] : 0) + (int) $fila['vendidas'];
         }
 
         $dias = [];
 
-        // El día de hoy es el del huso del evento, no el del servidor: si no,
-        // entre las 21 y la medianoche la última columna sería la de mañana.
-        $hoy = Fechas::hoy();
-
-        for ($i = self::DIAS_DE_RITMO - 1; $i >= 0; $i--) {
-            $dia = date('Y-m-d', strtotime("$hoy -$i day"));
+        for ($i = 0; $i < self::DIAS_DE_RITMO; $i++) {
+            $dia = Fechas::sumarDias($primerDia, $i);
             $dias[] = ['dia' => $dia, 'vendidas' => isset($porDia[$dia]) ? $porDia[$dia] : 0];
         }
 

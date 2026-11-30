@@ -95,7 +95,10 @@ class VentasCompartidasTest extends HandlerTestCase
         $this->hayEvento();
         $this->hayTotales();
         $ayer = Dias::relativo(-1);
-        $this->db->onSelect('DATE(pagada_en)', [['dia' => $ayer, 'vendidas' => '12']]);
+        $this->db->onSelect('AS hora', [
+            ['hora' => \Fechas::inicioDelDia($ayer), 'vendidas' => '7'],
+            ['hora' => $this->horaArgentina($ayer, 15), 'vendidas' => '5'],
+        ]);
 
         $ritmo = VentasCompartidas::estado($this->db, 100)['ritmo'];
 
@@ -113,11 +116,45 @@ class VentasCompartidasTest extends HandlerTestCase
     {
         $this->hayEvento();
         $this->hayTotales();
-        $this->db->onSelect('DATE(pagada_en)', []);
+        $this->db->onSelect('AS hora', []);
 
         $ritmo = VentasCompartidas::estado($this->db, 100)['ritmo'];
 
         $this->assertCount(30, $ritmo);
         $this->assertSame(0, array_sum(array_column($ritmo, 'vendidas')));
+    }
+
+    /**
+     * Lo vendido a las 22 de Argentina es de ese día, aunque para el servidor
+     * (UTC) ya sea el siguiente: antes no aparecía en la columna de hoy.
+     */
+    public function testLoVendidoALaNocheCuentaParaEseDia()
+    {
+        $this->hayEvento();
+        $this->hayTotales();
+        $this->db->onSelect('AS hora', [['hora' => $this->horaArgentina(\Fechas::hoy(), 22), 'vendidas' => '4']]);
+
+        $ritmo = VentasCompartidas::estado($this->db, 100)['ritmo'];
+
+        $this->assertSame(['dia' => \Fechas::hoy(), 'vendidas' => 4], $ritmo[29]);
+    }
+
+    public function testElRitmoPideDesdeLaMedianocheArgentinaDelPrimerDia()
+    {
+        $this->hayEvento();
+        $this->hayTotales();
+
+        VentasCompartidas::estado($this->db, 100);
+
+        $this->assertSame([100, \Fechas::inicioDelDia(Dias::relativo(-29))], $this->db->paramsFor('AS hora'));
+    }
+
+    /** Una hora de Argentina escrita en la zona del servidor, como la guarda la base. */
+    private function horaArgentina($dia, $hora)
+    {
+        $momento = new \DateTime(sprintf('%s %02d:00:00', $dia, $hora), new \DateTimeZone(\Fechas::ZONA));
+        $momento->setTimezone(new \DateTimeZone(date_default_timezone_get()));
+
+        return $momento->format('Y-m-d H:i:s');
     }
 }

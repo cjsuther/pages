@@ -3,6 +3,7 @@
 namespace Tests\Unit\Lib;
 
 use Importador;
+use Tests\Support\Dias;
 use Tests\Support\HandlerTestCase;
 
 class ImportadorTest extends HandlerTestCase
@@ -418,5 +419,23 @@ class ImportadorTest extends HandlerTestCase
         Importador::marcarEditados($this->db, 99, ['text', 'event_time']);
 
         $this->assertSame('text,event_time', $this->db->paramsFor('UPDATE links SET campos_editados')[0]);
+    }
+
+    /**
+     * El corte de "ya pasó" es la fecha de Argentina: a la noche, el servidor
+     * en UTC descartaba los shows de esa misma noche.
+     */
+    public function testUnEventoDeHoyEnArgentinaNoSeDescarta()
+    {
+        $hoy = Dias::relativo(-Importador::DIAS_HACIA_ATRAS);
+
+        $this->assertNull(Importador::validar($this->evento(['fecha' => $hoy])));
+    }
+
+    public function testElDiaAnteriorAlCorteSeDescarta()
+    {
+        $antes = Dias::relativo(-Importador::DIAS_HACIA_ATRAS - 1);
+
+        $this->assertSame('ya pasó', Importador::validar($this->evento(['fecha' => $antes])));
     }
 }

@@ -237,10 +237,16 @@ class Colon
         return trim($slug, '-');
     }
 
-    /** Año y mes de hoy, aparte para poder fijarlo en los tests. */
-    public static function mesActual()
+    /**
+     * Año y mes de hoy en Argentina, aparte para poder fijarlo en los tests.
+     *
+     * @param string|null $ahora Momento en UTC, para los tests
+     */
+    public static function mesActual($ahora = null)
     {
-        return [(int) date('Y'), (int) date('n')];
+        $momento = Fechas::ahora($ahora);
+
+        return [(int) $momento->format('Y'), (int) $momento->format('n')];
     }
 
     /** Suma meses cuidando el cambio de año. */

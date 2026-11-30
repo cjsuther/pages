@@ -381,8 +381,9 @@ class NotificationsHandlerTest extends HandlerTestCase
         $sql = $this->db->callsFor('FROM links l INNER JOIN link_groups lg')[0]['sql'];
 
         $this->assertStringContainsString('lg.type = "eventos"', $sql);
-        $this->assertStringContainsString('l.event_date > NOW()', $sql);
+        $this->assertStringContainsString('l.event_date >= ?', $sql);
         $this->assertStringContainsString('INTERVAL 24 HOUR', $sql);
+        $this->assertSame([\Fechas::hoy()], $this->db->paramsFor('FROM links l INNER JOIN link_groups lg'), 'desde hoy en Argentina');
     }
 
     public function testProcesarCreaNotificacionParaElSeguidor()

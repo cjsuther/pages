@@ -3,6 +3,7 @@
 namespace Tests\Unit\Lib;
 
 use Clientes;
+use Tests\Support\Dias;
 use Tests\Support\HandlerTestCase;
 use ZipArchive;
 
@@ -464,5 +465,25 @@ class ClientesTest extends HandlerTestCase
         unlink($ruta);
 
         return $hoja;
+    }
+
+    /**
+     * Un show de esta noche no pasó todavía, aunque en UTC ya sea mañana: a las
+     * 22 de Argentina, quien compró para hoy aparecía como que faltó.
+     */
+    public function testQuienComproParaHoyNoFaltoAunqueSeaDeNoche()
+    {
+        $this->hayCompras([$this->compra(['event_date' => Dias::relativo(0)])]);
+
+        $r = $this->listar();
+
+        $this->assertFalse($r['clientes'][0]['falto'], 'el show de hoy todavía no pasó');
+    }
+
+    public function testQuienComproParaAyerYNoVinoFalto()
+    {
+        $this->hayCompras([$this->compra(['event_date' => Dias::relativo(-1)])]);
+
+        $this->assertTrue($this->listar()['clientes'][0]['falto']);
     }
 }

@@ -102,7 +102,9 @@ class Importador
             return 'sin fecha utilizable';
         }
 
-        if ($evento['fecha'] < date('Y-m-d', strtotime('-' . self::DIAS_HACIA_ATRAS . ' days'))) {
+        // El corte es la fecha de Argentina: con la del servidor, a la noche
+        // se descartaban los shows de esa misma noche.
+        if ($evento['fecha'] < Fechas::relativa(-self::DIAS_HACIA_ATRAS)) {
             return 'ya pasó';
         }
 

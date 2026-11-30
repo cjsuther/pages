@@ -4,6 +4,7 @@ namespace Tests\Unit\Handlers;
 
 use Fechas;
 use PublicHandler;
+use Tests\Support\Dias;
 use Tests\Support\HandlerTestCase;
 
 class PublicHandlerTest extends HandlerTestCase
@@ -503,16 +504,6 @@ class PublicHandlerTest extends HandlerTestCase
 
     // ================================================================= events
 
-    public function testEventsUsaElRangoPorDefectoDeTreintaDias()
-    {
-        PublicHandler::events($this->db, $this->get());
-
-        $params = $this->db->paramsFor('l.event_date BETWEEN ? AND ?');
-
-        $this->assertSame(date('Y-m-d'), $params[0]);
-        $this->assertSame(date('Y-m-d', strtotime('+30 days')), $params[1]);
-    }
-
     public function testEventsRespetaElRangoPedido()
     {
         PublicHandler::events($this->db, $this->get(['start' => '2026-01-01', 'end' => '2026-01-31']));
@@ -522,7 +513,7 @@ class PublicHandlerTest extends HandlerTestCase
 
     public function testRangoPorDefectoEsDeterministaConFechaFija()
     {
-        list($inicio, $fin) = PublicHandler::rangoPorDefecto(mktime(0, 0, 0, 1, 1, 2026));
+        list($inicio, $fin) = PublicHandler::rangoPorDefecto('2026-01-01');
 
         $this->assertSame('2026-01-01', $inicio);
         $this->assertSame('2026-01-31', $fin);
@@ -1010,5 +1001,21 @@ class PublicHandlerTest extends HandlerTestCase
     public function testCostosRechazaOtrosMetodos()
     {
         $this->assertError(405, PublicHandler::costos($this->db, $this->post()), 'Method not allowed');
+    }
+
+    /**
+     * Después de las 21 de Argentina el servidor ya está en mañana: el rango
+     * arrancaba en mañana y los shows de esa noche no salían en el listado.
+     */
+    public function testElRangoPorDefectoArrancaHoyEnArgentina()
+    {
+        $this->assertSame([Fechas::hoy(), Dias::relativo(30)], PublicHandler::rangoPorDefecto());
+    }
+
+    public function testEventsSinRangoPideDesdeHoyEnArgentina()
+    {
+        PublicHandler::events($this->db, $this->get());
+
+        $this->assertSame([Fechas::hoy(), Dias::relativo(30)], $this->db->paramsFor('l.event_date BETWEEN ? AND ?'));
     }
 }

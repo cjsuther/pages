@@ -580,7 +580,7 @@ class Clientes
 
     private static function yaPaso($fecha)
     {
-        return !empty($fecha) && $fecha !== '0000-00-00' && $fecha < date('Y-m-d');
+        return !empty($fecha) && $fecha !== '0000-00-00' && $fecha < Fechas::hoy();
     }
 
     /** Un número si gastó en una sola moneda; si no, "ARS 1500 · USD 20". */

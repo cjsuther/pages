@@ -3,6 +3,7 @@
 namespace Tests\Unit\Lib;
 
 use Carcajada;
+use Fechas;
 use Tests\Support\HandlerTestCase;
 
 class CarcajadaTest extends HandlerTestCase
@@ -117,7 +118,7 @@ class CarcajadaTest extends HandlerTestCase
     {
         $this->laPaginaEsSuya();
 
-        foreach (['1900', (string) ((int) date('Y') + 1)] as $anio) {
+        foreach (['1900', (string) ((int) Fechas::ahora()->format('Y') + 1)] as $anio) {
             $r = Carcajada::guardarComediante($this->db, 7, ['page_id' => 5, 'nombre' => 'Ana', 'egreso_anio' => $anio]);
 
             $this->assertFalse($r['ok'], "aceptó $anio");
@@ -362,5 +363,19 @@ class CarcajadaTest extends HandlerTestCase
         $this->db->onSelect('WHERE s.fecha >= ?', []);
 
         $this->assertNull(Carcajada::showEnCurso($this->db));
+    }
+
+    /** El año que vale como egreso es el de Argentina, no el del servidor. */
+    public function testElEgresoPuedeSerElAnioEnCursoEnArgentina()
+    {
+        $this->laPaginaEsSuya();
+        $anio = Fechas::ahora()->format('Y');
+
+        $r = Carcajada::guardarComediante($this->db, 7, ['page_id' => 5, 'nombre' => 'Ana', 'egreso_anio' => $anio]);
+        $this->assertTrue($r['ok'], json_encode($r));
+
+        $r = Carcajada::guardarComediante($this->db, 7, ['page_id' => 5, 'nombre' => 'Ana', 'egreso_anio' => (string) ($anio + 1)]);
+        $this->assertFalse($r['ok']);
+        $this->assertStringContainsString('y ' . $anio, $r['error']);
     }
 }

@@ -272,11 +272,14 @@ class NotificationsHandler
             INNER JOIN link_groups lg ON lg.id = l.group_id
             INNER JOIN pages p ON lg.page_id = p.id
             WHERE lg.type = "eventos"
-            AND l.event_date > NOW()
+            AND l.event_date >= ?
             AND (l.created_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR) OR l.updated_at >= DATE_SUB(NOW(), INTERVAL 24 HOUR))
             ORDER BY l.created_at DESC
         ');
-        $stmt->execute();
+        // Vigente es desde hoy en Argentina, como en la página pública.
+        // Comparar la fecha contra NOW() dejaba afuera los shows de hoy y,
+        // después de las 21 (ya mañana en UTC), también los de mañana.
+        $stmt->execute([Fechas::hoy()]);
         $eventos = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         $log[] = 'Eventos nuevos encontrados: ' . count($eventos);

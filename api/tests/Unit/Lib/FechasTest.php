@@ -55,4 +55,66 @@ class FechasTest extends TestCase
         $this->assertSame('2026-01-15', Fechas::hoy('2026-01-16 02:00:00'));
         $this->assertSame('2026-07-15', Fechas::hoy('2026-07-16 02:00:00'));
     }
+
+    public function testAhoraEstaEnLaHoraDeArgentina()
+    {
+        $ahora = Fechas::ahora('2026-12-01 01:30:00');
+
+        $this->assertSame('2026-11-30 22:30', $ahora->format('Y-m-d H:i'));
+        $this->assertSame('11', $ahora->format('n'), 'a las 22:30 del 30 sigue siendo noviembre');
+    }
+
+    public function testAhoraSinArgumentoEsLaFechaDeHoy()
+    {
+        $this->assertSame(Fechas::hoy(), Fechas::ahora()->format('Y-m-d'));
+    }
+
+    public function testRelativaCuentaDesdeLaFechaDeArgentina()
+    {
+        // 01:30 UTC del 17 son las 22:30 del 16 en Argentina.
+        $this->assertSame('2026-08-16', Fechas::relativa(0, '2026-08-17 01:30:00'));
+        $this->assertSame('2026-08-15', Fechas::relativa(-1, '2026-08-17 01:30:00'));
+        $this->assertSame('2026-09-15', Fechas::relativa(30, '2026-08-17 01:30:00'));
+    }
+
+    public function testSumarDiasCruzaMesYAnio()
+    {
+        $this->assertSame('2027-01-01', Fechas::sumarDias('2026-12-31', 1));
+        $this->assertSame('2026-02-28', Fechas::sumarDias('2026-03-01', -1));
+    }
+
+    public function testDiaDeLeeElMomentoEnLaZonaDelServidor()
+    {
+        $this->conZona('UTC', function () {
+            $this->assertSame('2026-08-16', Fechas::diaDe('2026-08-17 01:30:00'), 'una venta de las 22:30 es de ese día');
+            $this->assertSame('2026-08-17', Fechas::diaDe('2026-08-17 03:00:00'));
+        });
+
+        $this->conZona('Etc/GMT-13', function () {
+            $this->assertSame('2026-08-16', Fechas::diaDe('2026-08-17 14:30:00'));
+        });
+    }
+
+    public function testInicioDelDiaEsLaMedianocheArgentinaEnLaZonaDelServidor()
+    {
+        $this->conZona('UTC', function () {
+            $this->assertSame('2026-08-16 03:00:00', Fechas::inicioDelDia('2026-08-16'));
+        });
+
+        $this->conZona('Etc/GMT+7', function () {
+            $this->assertSame('2026-08-15 20:00:00', Fechas::inicioDelDia('2026-08-16'));
+        });
+    }
+
+    private function conZona($zona, callable $prueba)
+    {
+        $anterior = date_default_timezone_get();
+        date_default_timezone_set($zona);
+
+        try {
+            $prueba();
+        } finally {
+            date_default_timezone_set($anterior);
+        }
+    }
 }
