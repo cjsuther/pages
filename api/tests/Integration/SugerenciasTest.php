@@ -308,7 +308,7 @@ class SugerenciasTest extends IntegracionTestCase
             ],
             [
                 'tipo' => 'evento', 'id' => $evento, 'text' => 'Otro show', 'image_url' => null,
-                'event_date' => date('Y-m-d', strtotime('+5 days')), 'event_time' => '21:00:00', 'page_title' => 'La Sala',
+                'event_date' => date('Y-m-d', strtotime('+5 days', strtotime(Fechas::hoy()))), 'event_time' => '21:00:00', 'page_title' => 'La Sala',
                 'precio_referencia' => 8000.0,
             ],
         ], $sugerencias);
