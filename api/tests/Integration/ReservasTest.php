@@ -530,7 +530,7 @@ class ReservasTest extends IntegracionTestCase
         $this->assertSame('8500.00', $orden['mp_neto']);
         $this->assertSame('1500.00', $orden['mp_comisiones']);
         $this->assertSame('1000.00', $orden['mp_comision_cobrada']);
-        $this->assertStringStartsWith('2026-10-10 ', $orden['acreditacion_en']);
+        $this->assertSame(strtotime('2026-10-10T10:00:00-04:00'), strtotime($orden['acreditacion_en']));
         $this->assertNotNull($orden['mail_enviado_en']);
         $this->assertNotNull($this->mailer->mensajePara('ana@test.local'));
     }
@@ -549,7 +549,12 @@ class ReservasTest extends IntegracionTestCase
         $this->pagoDeMercadoPago($codigo, 10000);
         $this->aviso($codigo);
 
-        $this->assertSame('2026-10-10 14:00:00', $this->orden($codigo)['acreditacion_en']);
+        // La base guarda sin zona, en la de PHP (UTC en producción: 14:00).
+        $this->assertSame(
+            strtotime('2026-10-10T10:00:00-04:00'),
+            strtotime($this->orden($codigo)['acreditacion_en']),
+            'el mismo instante que dijo Mercado Pago'
+        );
     }
 
     /** Mercado Pago reintenta los avisos: el segundo no puede acreditar ni mandar otra entrada. */
