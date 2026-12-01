@@ -5,8 +5,8 @@ import FollowersPopup from '../../src/components/FollowersPopup';
 import { renderConProviders } from '../helpers/render';
 import { mockFetch } from '../helpers/api';
 
+// Lo que devuelve la API pública: la página de quien sigue, nunca su mail.
 const seguidor = (overrides = {}) => ({
-  email: 'ana@test.local',
   page_title: 'Página de Ana',
   page_slug: 'ana',
   followed_at: '2026-01-15 10:00:00',
@@ -96,7 +96,7 @@ describe('FollowersPopup', () => {
       expect(enlace).toHaveAttribute('target', '_blank');
     });
 
-    it('muestra el email si el seguidor no tiene página', async () => {
+    it('no identifica a quien sigue sin tener página', async () => {
       mockFetch({
         'public/followers.php': {
           followers: [seguidor({ page_slug: null, page_title: null })],
@@ -106,11 +106,11 @@ describe('FollowersPopup', () => {
       renderConProviders(<FollowersPopup pageId={5} followerCount={1} />);
       fireEvent.click(screen.getByRole('button'));
 
-      expect(await screen.findByText('ana@test.local')).toBeInTheDocument();
+      expect(await screen.findByText('Alguien sin página pública')).toBeInTheDocument();
       expect(screen.queryByRole('link')).not.toBeInTheDocument();
     });
 
-    it('usa el email como texto si hay slug pero no título', async () => {
+    it('usa la dirección de la página si hay slug pero no título', async () => {
       mockFetch({
         'public/followers.php': {
           followers: [seguidor({ page_title: null })],
@@ -120,7 +120,25 @@ describe('FollowersPopup', () => {
       renderConProviders(<FollowersPopup pageId={5} followerCount={1} />);
       fireEvent.click(screen.getByRole('button'));
 
-      expect(await screen.findByRole('link', { name: 'ana@test.local' })).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: '/ana' })).toBeInTheDocument();
+    });
+
+    it('nunca muestra un mail, aunque la API lo mande', async () => {
+      mockFetch({
+        'public/followers.php': {
+          followers: [
+            seguidor({ email: 'ana@test.local' }),
+            seguidor({ email: 'beto@test.local', page_slug: null, page_title: null }),
+            seguidor({ email: 'carla@test.local', page_title: null }),
+          ],
+        },
+      });
+
+      renderConProviders(<FollowersPopup pageId={5} followerCount={3} />);
+      fireEvent.click(screen.getByRole('button'));
+
+      await screen.findByText('Página de Ana');
+      expect(document.body.textContent).not.toMatch(/@test\.local/);
     });
 
     it('muestra la fecha de seguimiento formateada', async () => {
