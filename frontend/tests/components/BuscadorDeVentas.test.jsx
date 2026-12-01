@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderConProviders } from '../helpers/render';
-import BuscadorDeVentas, { fechaLegible, vendidasLegibles } from '../../src/components/BuscadorDeVentas';
+import BuscadorDeVentas, { fechaLegible, vendidasLegibles, tieneVentas } from '../../src/components/BuscadorDeVentas';
 
 const EVENTO = {
   id: 100,
@@ -107,8 +107,8 @@ describe('BuscadorDeVentas', () => {
   it('avisa cuando la búsqueda no trae nada', async () => {
     await montar({ eventos: [] });
 
-    // Arranca filtrando los que no vencieron, así que el cartel apunta ahí.
-    expect(screen.getByText(/No hay shows sin vencer con entradas/)).toBeInTheDocument();
+    // Arranca filtrando los próximos, así que el cartel apunta a los pasados.
+    expect(screen.getByText(/No hay próximos shows con entradas/)).toBeInTheDocument();
   });
 
   it('distingue no tener eventos de que la búsqueda no encuentre', async () => {
@@ -147,6 +147,147 @@ describe('BuscadorDeVentas', () => {
     fireEvent.click(await screen.findByText('Volver a los eventos'));
 
     expect(screen.getByLabelText('Buscar por nombre del evento')).toBeInTheDocument();
+  });
+});
+
+/**
+ * Una API falsa con n eventos pasados, de a 50 como la de verdad. El 0 es el
+ * más reciente; los pares vendieron.
+ */
+function apiConPasados(n) {
+  const todos = Array.from({ length: n }, (_, i) => ({
+    ...EVENTO,
+    id: 1000 + i,
+    text: `Pasado ${i}`,
+    vendidas: i % 2 === 0 ? 2 : 0,
+    reservadas: 0,
+    recaudado: i % 2 === 0 ? 2000 : 0,
+  }));
+
+  global.fetch.mockImplementation((url) => {
+    const q = new URL(url).searchParams;
+    const pagina = Number(q.get('pagina') || 1);
+    const lista = q.get('con_ventas') === '1' ? todos.filter((e) => e.vendidas > 0) : todos;
+    const desde = (pagina - 1) * 50;
+    const eventos = lista.slice(desde, desde + 50);
+
+    return respuestaDe({
+      estado: q.get('estado'),
+      eventos,
+      pagina,
+      por_pagina: 50,
+      total: lista.length,
+      hay_mas: desde + eventos.length < lista.length,
+    });
+  });
+}
+
+async function montarPasados(n) {
+  apiConPasados(n);
+
+  renderConProviders(
+    <BuscadorDeVentas pageId={5} apiUrl="https://api.test/api" token="tok" estadoInicial="vencidos" />
+  );
+
+  await screen.findByText('Pasado 0');
+}
+
+describe('BuscadorDeVentas con muchos eventos pasados', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn();
+  });
+
+  it('ofrece Próximos, Pasados y Todos, y arranca en Próximos', async () => {
+    await montar();
+
+    expect(screen.getByRole('button', { name: 'Próximos' })).toHaveAttribute('aria-pressed', 'true');
+    expect(ultimaUrl()).toContain('estado=vigentes');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pasados' }));
+
+    await waitFor(() => expect(ultimaUrl()).toContain('estado=vencidos'));
+  });
+
+  it('puede abrir directamente en los pasados', async () => {
+    await montarPasados(3);
+
+    expect(screen.getByRole('button', { name: 'Pasados' })).toHaveAttribute('aria-pressed', 'true');
+    expect(ultimaUrl()).toContain('estado=vencidos');
+  });
+
+  it('trae de a tandas y dice cuántos hay', async () => {
+    await montarPasados(150);
+
+    expect(screen.getAllByText(/^Pasado \d+$/)).toHaveLength(50);
+    expect(screen.getByText('Mostrando 50 de 150 eventos')).toBeInTheDocument();
+    expect(ultimaUrl()).toContain('pagina=1');
+  });
+
+  it('con 150 pasados se llega al más viejo con "Ver más"', async () => {
+    await montarPasados(150);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
+    await screen.findByText('Pasado 99');
+    expect(ultimaUrl()).toContain('pagina=2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
+    await screen.findByText('Pasado 149');
+    expect(ultimaUrl()).toContain('pagina=3');
+
+    expect(screen.getAllByText(/^Pasado \d+$/)).toHaveLength(150);
+    expect(screen.queryByRole('button', { name: 'Ver más' })).not.toBeInTheDocument();
+    expect(screen.getByText('150 eventos')).toBeInTheDocument();
+  });
+
+  it('desde el más viejo se entra a sus ventas', async () => {
+    await montarPasados(150);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
+    await screen.findByText('Pasado 99');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
+    fireEvent.click(await screen.findByText('Pasado 148'));
+
+    await waitFor(() => expect(ultimaUrl()).toContain('ventas.php?link_id=1148'));
+  });
+
+  it('"Sólo con ventas" deja los que vendieron', async () => {
+    await montarPasados(150);
+
+    fireEvent.click(screen.getByLabelText('Sólo con ventas'));
+
+    await waitFor(() => expect(ultimaUrl()).toContain('con_ventas=1'));
+    await screen.findByText('Mostrando 50 de 75 eventos');
+    expect(screen.queryByText('Pasado 1')).not.toBeInTheDocument();
+  });
+
+  it('marca los que no vendieron', async () => {
+    await montarPasados(2);
+
+    expect(screen.getByText('Sin ventas')).toBeInTheDocument();
+    expect(screen.getByText(/2\/80 vendidas/)).toBeInTheDocument();
+  });
+
+  it('cambiar el filtro vuelve a la primera tanda', async () => {
+    await montarPasados(150);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
+    await screen.findByText('Pasado 99');
+
+    fireEvent.change(screen.getByLabelText('Buscar por nombre del evento'), { target: { value: 'Pasado' } });
+
+    await waitFor(() => expect(ultimaUrl()).toContain('q=Pasado'));
+    expect(ultimaUrl()).toContain('pagina=1');
+    await waitFor(() => expect(screen.getAllByText(/^Pasado \d+$/)).toHaveLength(50));
+  });
+});
+
+describe('tieneVentas', () => {
+  it('una compra devuelta entera cuenta: se cobró', () => {
+    expect(tieneVentas({ vendidas: 0, reservadas: 0, recaudado: 1000 })).toBe(true);
+  });
+
+  it('sin entradas ni plata no vendió', () => {
+    expect(tieneVentas({ vendidas: 0, reservadas: 0, recaudado: 0 })).toBe(false);
   });
 });
 

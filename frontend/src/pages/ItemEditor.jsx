@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useContext, useCallback } from 'react';
-import { useParams, useNavigate, Link } from 'react-router';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router';
 import { AuthContext } from '../App';
 import LoadingSpinner from '../components/LoadingSpinner';
 import GooglePlacesAutocomplete from '../components/GooglePlacesAutocomplete';
@@ -54,7 +54,10 @@ function ItemEditor() {
   const [subiendoArchivo, setSubiendoArchivo] = useState(false);
   const [errorArchivo, setErrorArchivo] = useState('');
   // Tab activo de un evento (datos | entradas | ventas) o de un producto (datos | ventas).
-  const [tab, setTab] = useState('datos');
+  // ?tab=ventas abre directo las ventas: es el acceso desde la lista de
+  // eventos pasados del editor. Es la única que tienen eventos y productos.
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => (searchParams.get('tab') === 'ventas' ? 'ventas' : 'datos'));
   // Qué es este item de galería: imagen, youtube o instagram. Se deduce de la
   // URL guardada; el formulario lo usa para mostrar el campo que corresponde.
   const [tipoMedia, setTipoMedia] = useState('imagen');
