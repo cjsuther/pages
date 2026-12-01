@@ -112,6 +112,7 @@ require_once __DIR__ . '/Support/FakePushSender.php';
 require_once __DIR__ . '/Support/FakeMailer.php';
 require_once __DIR__ . '/Support/FakeDisco.php';
 require_once __DIR__ . '/Support/Dias.php';
+require_once __DIR__ . '/Support/SinDatosPersonales.php';
 require_once __DIR__ . '/Support/HandlerTestCase.php';
 require_once __DIR__ . '/Support/BaseDescartable.php';
 require_once __DIR__ . '/Support/Esquema.php';

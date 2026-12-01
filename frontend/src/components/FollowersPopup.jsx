@@ -3,6 +3,9 @@ import { AuthContext } from '../App';
 import { useBloqueoDeScroll } from '../hooks/useBloqueoDeScroll';
 import { Users, X } from 'lucide-react';
 
+/** Cómo aparece en la lista quien sigue la página pero no tiene página propia. */
+export const SIN_PAGINA = 'Alguien sin página pública';
+
 function FollowersPopup({ pageId, followerCount, className = '' }) {
   const { apiUrl } = useContext(AuthContext);
   const [open, setOpen] = useState(false);
@@ -71,6 +74,9 @@ function FollowersPopup({ pageId, followerCount, className = '' }) {
                   {followers.map((f, i) => (
                     <li key={i} className="px-4 py-3 flex items-center justify-between gap-4">
                       <div className="min-w-0">
+                        {/* Se muestra la página pública de quien sigue, si
+                            tiene. Si no, nada que lo identifique: antes se
+                            mostraba su mail a cualquier visitante. */}
                         {f.page_slug ? (
                           <a
                             href={`/${f.page_slug}`}
@@ -78,10 +84,10 @@ function FollowersPopup({ pageId, followerCount, className = '' }) {
                             rel="noopener noreferrer"
                             className="font-medium text-tinta hover:underline truncate block"
                           >
-                            {f.page_title || f.email}
+                            {f.page_title || `/${f.page_slug}`}
                           </a>
                         ) : (
-                          <span className="font-medium text-tinta truncate block">{f.email}</span>
+                          <span className="text-tinta-suave truncate block">{SIN_PAGINA}</span>
                         )}
                       </div>
                       <span className="text-xs text-tinta-media whitespace-nowrap flex-shrink-0">

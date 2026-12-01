@@ -15,7 +15,6 @@ const paginaReciente = (overrides = {}) => ({
   url_slug: 'rock-del-sur',
   profile_image: null,
   follower_count: 12,
-  owner_name: 'Ana',
   ...overrides,
 });
 
