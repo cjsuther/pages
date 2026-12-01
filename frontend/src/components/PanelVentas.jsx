@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { Download, RefreshCw, Lock } from 'lucide-react';
 import { formatearPrecio, etiquetaDeEstado, colorDeEstado } from '../utils/entradas';
 import { urlDeWhatsApp } from '../utils/telefono';
 import { IconoDeMarca } from './IconosRedes';
@@ -53,8 +53,15 @@ export function nombreDelArchivo(nombreEvento, linkId) {
  *
  * Muestra los datos de contacto de los compradores, así que el servidor sólo lo
  * responde a quien administra la página.
+ *
+ * Con recordId en vez de linkId son las ventas de un evento que se borró: se
+ * ven igual —compras, totales, Excel, devoluciones— pero en sólo lectura. Lo
+ * que necesita el evento vivo (modificar o cancelar compras, la puerta, el
+ * link de la venta) no aparece.
  */
-function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
+function PanelVentas({ linkId, recordId, apiUrl, token, nombreEvento = '' }) {
+  const eliminado = Boolean(recordId);
+  const consulta = eliminado ? `record_id=${recordId}` : `link_id=${linkId}`;
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState(null);
@@ -106,7 +113,7 @@ function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
     setError(null);
 
     try {
-      const r = await fetch(`${apiUrl}/entradas/ventas.php?link_id=${linkId}`, {
+      const r = await fetch(`${apiUrl}/entradas/ventas.php?${consulta}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const cuerpo = await r.json();
@@ -127,13 +134,13 @@ function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
   useEffect(() => {
     cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [linkId]);
+  }, [linkId, recordId]);
 
   const exportar = async () => {
     // La descarga necesita la cabecera de sesión, así que no puede ser un
     // enlace directo: se trae el archivo y se descarga desde memoria.
     const r = await fetch(
-      `${apiUrl}/entradas/ventas.php?link_id=${linkId}&formato=excel&evento=${encodeURIComponent(nombreEvento)}`,
+      `${apiUrl}/entradas/ventas.php?${consulta}&formato=excel&evento=${encodeURIComponent(nombreEvento)}`,
       { headers: { Authorization: `Bearer ${token}` } }
     );
 
@@ -150,7 +157,7 @@ function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
     // El servidor manda el nombre en la cabecera, pero una descarga desde
     // memoria no la mira: se repite acá para que el archivo no se llame como
     // una cadena de números.
-    enlace.download = nombreDelArchivo(nombreEvento, linkId);
+    enlace.download = nombreDelArchivo(nombreEvento, eliminado ? `eliminado-${recordId}` : linkId);
     document.body.appendChild(enlace);
     enlace.click();
     document.body.removeChild(enlace);
@@ -199,6 +206,9 @@ function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
   }
 
   const { ordenes = [], resumen = {}, capacidad = 0 } = datos || {};
+  // Devolver sale de la cuenta de quien organizó: una página que sólo
+  // colaboró en un evento borrado ve sus compras, pero no devuelve.
+  const puedeDevolver = Boolean(datos && datos.devoluciones) && !(datos && datos.puede_devolver === false);
 
   return (
     <div className="space-y-6">
@@ -250,11 +260,27 @@ function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
       {/* Los dos links que se le pasan a alguien sin cuenta: el que muestra
           cómo viene la venta y el de la puerta. Van juntos y acá, con las
           ventas, porque se reparten en el mismo momento —cuando se arma el
-          show— y porque es lo que se está mirando. */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <LinkDeVenta linkId={linkId} apiUrl={apiUrl} token={token} />
-        <LinkDePuerta linkId={linkId} apiUrl={apiUrl} token={token} />
-      </div>
+          show— y porque es lo que se está mirando. Un evento borrado no
+          tiene ni venta ni puerta. */}
+      {eliminado ? (
+        <div role="note" className="flex gap-3 text-sm text-tinta-media bg-papel-hueso border border-borde px-4 py-3">
+          <Lock className="w-4 h-4 mt-0.5 shrink-0 text-tinta-suave" aria-hidden="true" />
+          <p>
+            Este evento fue eliminado: sus ventas se ven en sólo lectura. Ya no se pueden
+            modificar ni cancelar compras, ni usar la puerta, el cupo o el plano.
+            {puedeDevolver
+              ? ' Las devoluciones siguen funcionando, porque el pago sigue en Mercado Pago (sólo la compra completa).'
+              : datos.devoluciones
+                ? ' Las devoluciones las hace la página que organizó el evento.'
+                : ''}
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <LinkDeVenta linkId={linkId} apiUrl={apiUrl} token={token} />
+          <LinkDePuerta linkId={linkId} apiUrl={apiUrl} token={token} />
+        </div>
+      )}
 
       {resumen.por_tipo && resumen.por_tipo.length > 0 && (
         <div className="border border-borde bg-white p-4">
@@ -403,7 +429,7 @@ function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
                     )}
                   </td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
-                    {sePuedeModificar(o.estado) && !o.invitado && (
+                    {!eliminado && sePuedeModificar(o.estado) && !o.invitado && (
                       <button
                         type="button"
                         onClick={() => {
@@ -415,7 +441,7 @@ function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
                         Modificar
                       </button>
                     )}
-                    {datos.devoluciones && (sePuedeDevolver(o) || tieneDevoluciones(o)) && (
+                    {puedeDevolver && (sePuedeDevolver(o) || tieneDevoluciones(o)) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -427,7 +453,7 @@ function PanelVentas({ linkId, apiUrl, token, nombreEvento = '' }) {
                         {sePuedeDevolver(o) ? 'Devolver' : 'Devoluciones'}
                       </button>
                     )}
-                    {sePuedeCancelar(o.estado) && (
+                    {!eliminado && sePuedeCancelar(o.estado) && (
                       <button
                         type="button"
                         onClick={() => setPorCancelar(o)}

@@ -167,7 +167,7 @@ class Devoluciones
      */
     public static function preparar($db, $codigo, $http = null)
     {
-        $orden = Entradas::orden($db, $codigo);
+        $orden = Entradas::ordenVivaOEliminada($db, $codigo);
 
         if ($orden === null) {
             return self::mal(404, 'No encontramos esa compra');
@@ -178,7 +178,7 @@ class Devoluciones
         $devueltoMp = 0.0;
 
         if ($aviso === null) {
-            $token = Cobros::tokenDelEvento($db, (int) $orden['link_id'], $http);
+            $token = self::token($db, $orden, $http);
 
             if ($token === null) {
                 $aviso = 'sin_credenciales';
@@ -281,7 +281,7 @@ class Devoluciones
      */
     public static function devolver($db, $codigo, array $pedido, $userId, $http = null, $mailer = null)
     {
-        $orden = Entradas::orden($db, $codigo);
+        $orden = Entradas::ordenVivaOEliminada($db, $codigo);
 
         if ($orden === null) {
             return self::mal(404, 'No encontramos esa compra');
@@ -317,6 +317,12 @@ class Devoluciones
 
         $intento = ['modo' => $modo, 'user_id' => $userId, 'pedido' => $modo === 'entradas' ? ['quitar' => $quitar] : null];
 
+        // Sacar algunas entradas necesita la configuración del evento (tipos,
+        // plano), que se borró con él. La compra completa sí se puede.
+        if ($modo === 'entradas' && !empty($orden['evento_eliminado'])) {
+            return self::mal(409, 'El evento fue eliminado: sólo se puede devolver la compra completa');
+        }
+
         // 1. Lo que se sabe sin preguntarle a nadie.
         $bloqueo = self::habilitadas() ? self::bloqueoSinMercadoPago($orden) : 'apagadas';
 
@@ -329,7 +335,7 @@ class Devoluciones
         }
 
         // 2. El neto de verdad, preguntado ahora.
-        $token = Cobros::tokenDelEvento($db, (int) $orden['link_id'], $http);
+        $token = self::token($db, $orden, $http);
 
         if ($token === null) {
             return self::bloquear($db, $ordenId, $intento, 'sin_credenciales', 409);
@@ -825,13 +831,16 @@ class Devoluciones
     {
         $stmt = $db->prepare("
             SELECT d.id, d.order_id, d.monto, d.estado, d.mp_payment_id, d.mp_refund_id, d.created_at, o.link_id,
+                   r.page_id AS registro_page_id,
                    (d.created_at < (NOW() - INTERVAL " . (int) self::MINUTOS_PARA_DESCARTAR . " MINUTE)) AS vieja
             FROM ticket_order_devoluciones d
             INNER JOIN ticket_orders o ON o.id = d.order_id
+            LEFT JOIN event_records r ON r.id = o.record_id
             WHERE (d.estado = 'incierta'
                    OR (d.estado = 'pendiente' AND d.created_at < (NOW() - INTERVAL " . (int) self::MINUTOS_PENDIENTE . " MINUTE)))
               AND d.mp_payment_id IS NOT NULL
-              AND o.link_id IS NOT NULL
+              -- Las de un evento borrado también: su cuenta sale del registro.
+              AND (o.link_id IS NOT NULL OR r.page_id IS NOT NULL)
             ORDER BY d.id
             LIMIT " . (int) self::LIMITE_A_CONCILIAR
         );
@@ -841,7 +850,9 @@ class Devoluciones
         $resumen = ['revisadas' => 0, 'aprobadas' => 0, 'rechazadas' => 0];
 
         foreach ($filas as $fila) {
-            $token = Cobros::tokenDelEvento($db, (int) $fila['link_id'], $http);
+            $token = $fila['link_id'] !== null
+                ? Cobros::tokenDelEvento($db, (int) $fila['link_id'], $http)
+                : Cobros::tokenDe($db, (int) $fila['registro_page_id'], $http);
 
             if ($token === null) {
                 continue;
@@ -1018,9 +1029,28 @@ class Devoluciones
         return (int) $stmt->fetchColumn() > 0;
     }
 
+    /**
+     * El token de Mercado Pago de la cuenta que cobró. Para un evento borrado,
+     * el de la página que lo organizaba: es la que recibió el pago.
+     */
+    private static function token($db, array $orden, $http)
+    {
+        if (!empty($orden['evento_eliminado'])) {
+            return empty($orden['page_id']) ? null : Cobros::tokenDe($db, (int) $orden['page_id'], $http);
+        }
+
+        return Cobros::tokenDelEvento($db, (int) $orden['link_id'], $http);
+    }
+
     /** Qué tiene que elegir la pantalla para devolver algunas entradas. */
     private static function formaDeElegir($db, array $orden)
     {
+        // Sin el evento no hay tipos ni plano con los cuales elegir: sólo la
+        // compra completa (devolver() rechaza el resto).
+        if (!empty($orden['evento_eliminado'])) {
+            return ['forma' => 'completa'];
+        }
+
         $config = $orden['link_id'] === null ? null : Entradas::configDelEvento($db, (int) $orden['link_id']);
 
         if ($config !== null && $config['plano'] !== null) {

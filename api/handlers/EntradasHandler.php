@@ -289,6 +289,11 @@ class EntradasHandler
             return Response::methodNotAllowed();
         }
 
+        // Un evento borrado se pide por su registro: el link ya no existe.
+        if ($req->param('record_id') !== null && $req->param('record_id') !== '') {
+            return self::ventasDeEventoEliminado($db, $req);
+        }
+
         $linkId = (int) $req->param('link_id');
 
         if (!$linkId) {
@@ -313,6 +318,64 @@ class EntradasHandler
             // vieja que todavía no se recargó, y baja el mismo Excel.
             return self::excel($ventas['ordenes'], $req->param('evento', ''));
         }
+
+        return Response::ok($ventas);
+    }
+
+    /**
+     * Ventas de un evento borrado, en sólo lectura.
+     *
+     * Las ven las páginas que veían a sus compradores cuando se borró —la
+     * organizadora y las colaboradoras, según event_record_pages— y quien
+     * administra la plataforma. Es el mismo criterio que Clientes: no hay
+     * otro rastro de a quién pertenecía el evento.
+     *
+     * Sólo para eventos borrados: uno vivo se pide por link_id, donde una
+     * colaboradora no ve las ventas de otra página.
+     */
+    private static function ventasDeEventoEliminado($db, Request $req)
+    {
+        $recordId = (int) $req->param('record_id');
+
+        if ($recordId <= 0) {
+            return Response::error(400, 'record_id inválido');
+        }
+
+        // Antes que saber si existe: si no, el 404 diría qué ids hay.
+        if (!PageAccess::canManageRecord($db, $recordId, $req->userId())) {
+            return Response::error(403, 'No podés ver las ventas de este evento');
+        }
+
+        $registro = Entradas::registro($db, $recordId);
+
+        if ($registro === null) {
+            return Response::notFound('No encontramos ese evento');
+        }
+
+        if ($registro['link_id'] !== null) {
+            return Response::error(409, 'Ese evento no está eliminado: sus ventas se ven desde el evento');
+        }
+
+        $ventas = Entradas::ventasDelRegistro($db, $recordId);
+
+        if (in_array($req->param('formato'), ['excel', 'csv'], true)) {
+            return self::excel($ventas['ordenes'], $req->param('evento', $registro['titulo']));
+        }
+
+        // Sin cupo: la configuración de entradas se borró con el evento.
+        $ventas['capacidad'] = 0;
+        $ventas['devoluciones'] = Devoluciones::habilitadas();
+        $ventas['eliminado'] = true;
+        $ventas['evento'] = [
+            'record_id'     => (int) $registro['id'],
+            'titulo'        => $registro['titulo'],
+            'event_date'    => $registro['event_date'],
+            'event_time'    => $registro['event_time'],
+            'event_address' => $registro['event_address'],
+        ];
+        // Devolver sale de la cuenta de Mercado Pago de quien organizó: una
+        // página que sólo colaboró ve las compras pero no devuelve.
+        $ventas['puede_devolver'] = PageAccess::canManageRecord($db, $recordId, $req->userId(), true);
 
         return Response::ok($ventas);
     }

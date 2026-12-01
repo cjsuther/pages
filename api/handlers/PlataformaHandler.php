@@ -83,11 +83,15 @@ class PlataformaHandler
         'entradas' => [
             'tabla' => 'ticket_orders',
             'tipo'  => '',
-            'item'  => 'l.text',
+            // Un evento borrado deja la compra con link_id null: el nombre y
+            // la página salen de su registro. Con INNER JOIN a links esas
+            // ventas entraban en el total y faltaban en el detalle por página.
+            'item'  => 'COALESCE(l.text, r.titulo)',
             'joins' => '
-            INNER JOIN links l ON l.id = o.link_id
-            INNER JOIN link_groups lg ON lg.id = l.group_id
-            INNER JOIN pages p ON p.id = lg.page_id',
+            LEFT JOIN links l ON l.id = o.link_id
+            LEFT JOIN link_groups lg ON lg.id = l.group_id
+            LEFT JOIN event_records r ON r.id = o.record_id
+            INNER JOIN pages p ON p.id = COALESCE(lg.page_id, r.page_id)',
         ],
         'productos' => [
             'tabla' => 'product_orders',

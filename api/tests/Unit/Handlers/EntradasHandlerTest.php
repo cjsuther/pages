@@ -460,6 +460,110 @@ class EntradasHandlerTest extends HandlerTestCase
         $this->assertStringContainsString('filename="ventas.xlsx"', implode(' ', $r->headers));
     }
 
+    // --------------------------------------------- ventas de eventos borrados
+
+    private function veElRegistro($organizadora = true)
+    {
+        // canManageRecord: la primera es la de ver; la segunda, la de devolver.
+        $this->db->onSelect('FROM event_record_pages rp', [['1' => 1]]);
+        $this->db->onSelect('FROM event_record_pages rp', $organizadora ? [['1' => 1]] : []);
+    }
+
+    private function hayRegistro(array $overrides = [])
+    {
+        $this->db->onSelect('FROM event_records WHERE id', [array_merge([
+            'id' => 40, 'link_id' => null, 'page_id' => 5, 'titulo' => 'Noche Borrada',
+            'event_date' => '2026-08-20', 'event_time' => '21:00:00', 'event_address' => 'Humboldt 1574',
+        ], $overrides)]);
+    }
+
+    private function ventasDelRegistro(array $params = [])
+    {
+        return EntradasHandler::ventas($this->db, new Request('GET', [], $params + ['record_id' => 40], $this->sesion()));
+    }
+
+    /** Otra página no ve los compradores de un evento borrado ajeno. */
+    public function testOtraPaginaNoVeLasVentasDeUnEventoBorrado()
+    {
+        $this->hayRegistro();
+        $this->hayVentas();
+
+        $r = $this->ventasDelRegistro();
+
+        $this->assertSame(403, $r->status);
+        $this->assertArrayNotHasKey('ordenes', $r->body);
+        $this->assertFalse($this->db->ran('FROM ticket_orders'), 'ni se leen las compras');
+        $this->assertFalse($this->db->ran('FROM links l'), 'el permiso no se resuelve por link');
+    }
+
+    public function testElExcelDeUnEventoBorradoAjenoTampoco()
+    {
+        $this->hayRegistro();
+
+        $this->assertSame(403, $this->ventasDelRegistro(['formato' => 'excel'])->status);
+    }
+
+    public function testUnRecordIdInvalidoEsUnError()
+    {
+        $this->assertSame(400, $this->ventasDelRegistro(['record_id' => 'x'])->status);
+    }
+
+    public function testLasVentasDeUnEventoBorradoSeLeenPorSuRegistro()
+    {
+        $this->veElRegistro();
+        $this->hayRegistro();
+        $this->hayVentas();
+
+        $r = $this->ventasDelRegistro();
+
+        $this->assertSame(200, $r->status);
+        $this->assertTrue($r->body['eliminado']);
+        $this->assertSame('Noche Borrada', $r->body['evento']['titulo']);
+        $this->assertSame(2, $r->body['resumen']['vendidas']);
+        $this->assertSame(3000.0, $r->body['resumen']['recaudado']);
+        $this->assertSame(0, $r->body['capacidad'], 'el cupo se borró con el evento');
+        $this->assertTrue($r->body['puede_devolver']);
+        $this->assertStringContainsString('WHERE record_id = ?', $this->db->callsFor('FROM ticket_orders')[0]['sql']);
+        $this->assertSame([40], $this->db->paramsFor('FROM ticket_orders'));
+        $this->assertFalse($this->db->ran('FROM event_ticketing'), 'no hay configuración que leer');
+    }
+
+    public function testUnaColaboradoraVePeroNoDevuelve()
+    {
+        $this->veElRegistro(false);
+        $this->hayRegistro();
+        $this->hayVentas();
+
+        $r = $this->ventasDelRegistro();
+
+        $this->assertSame(200, $r->status);
+        $this->assertFalse($r->body['puede_devolver']);
+    }
+
+    /** Un evento vivo se pide por link_id, que tiene sus propias reglas. */
+    public function testUnEventoVivoNoSePidePorRegistro()
+    {
+        $this->veElRegistro();
+        $this->hayRegistro(['link_id' => 100]);
+
+        $r = $this->ventasDelRegistro();
+
+        $this->assertSame(409, $r->status);
+        $this->assertFalse($this->db->ran('FROM ticket_orders'));
+    }
+
+    public function testElExcelDeUnEventoBorradoLlevaSuNombre()
+    {
+        $this->veElRegistro();
+        $this->hayRegistro();
+        $this->hayVentas();
+
+        $r = $this->ventasDelRegistro(['formato' => 'excel']);
+
+        $this->assertStringContainsString('filename="ventas-noche-borrada.xlsx"', implode(' ', $r->headers));
+        $this->assertStringContainsString('Ana Gómez', $this->hojaDe($r->raw));
+    }
+
     /** El XML de la hoja del archivo que se descarga. */
     private function hojaDe($contenido)
     {
@@ -659,6 +763,71 @@ class EntradasHandlerTest extends HandlerTestCase
 
         $sql = $this->db->callsFor('FROM links l')[0]['sql'];
         $this->assertStringContainsString('et.id IS NOT NULL OR v.link_id IS NOT NULL', $sql);
+    }
+
+    // ----------------------------------------------------- eventos borrados
+
+    public function testEliminadosLeeLosRegistrosSinLink()
+    {
+        $this->puedeAdministrar();
+        $this->db->onSelect('FROM event_records r', [[
+            'id' => null, 'record_id' => 40, 'eliminado' => 1, 'text' => 'Noche Borrada',
+            'event_date' => '2026-08-20', 'event_time' => '21:00:00', 'event_address' => '',
+            'activo' => 0, 'capacidad' => 0, 'precio' => null, 'moneda' => null,
+            'ordenes' => '3', 'vendidas' => '4', 'reservadas' => '0', 'recaudado' => '40000.00', 'invitados' => '0',
+        ]]);
+
+        $r = EntradasHandler::eventos($this->db,
+            new Request('GET', [], ['page_id' => 5, 'estado' => 'eliminados', 'con_ventas' => '1'], $this->sesion()));
+
+        $this->assertSame('eliminados', $r->body['estado']);
+        $evento = $r->body['eventos'][0];
+        $this->assertTrue($evento['eliminado']);
+        $this->assertNull($evento['id']);
+        $this->assertSame(40, $evento['record_id']);
+        $this->assertSame(4, $evento['vendidas']);
+        $this->assertSame(40000.0, $evento['recaudado']);
+
+        $sql = $this->db->callsFor('FROM event_records r')[0]['sql'];
+        $this->assertStringContainsString('r.link_id IS NULL', $sql);
+        $this->assertStringContainsString('JOIN event_record_pages rp ON rp.record_id = r.id AND rp.page_id = ?', $sql);
+        $this->assertStringContainsString('COALESCE(v.vendidas, 0) > 0', $sql, 'sólo con ventas, igual que los vivos');
+        $this->assertStringNotContainsString('FROM links l', $sql);
+        $this->assertSame([5, 5], $this->db->paramsFor('FROM event_records r'));
+    }
+
+    public function testEliminadosBuscaPorElTituloDelRegistro()
+    {
+        $this->puedeAdministrar();
+
+        EntradasHandler::eventos($this->db, new Request('GET', [],
+            ['page_id' => 5, 'estado' => 'eliminados', 'q' => 'Noche', 'desde' => '2026-01-01'], $this->sesion()));
+
+        $sql = $this->db->callsFor('FROM event_records r')[0]['sql'];
+        $this->assertStringContainsString('r.titulo LIKE ?', $sql);
+        $this->assertStringContainsString('r.event_date >= ?', $sql);
+        $this->assertSame([5, 5, '%Noche%', '2026-01-01'], $this->db->paramsFor('FROM event_records r'));
+    }
+
+    /** Todos: vivos y borrados en una sola lista, ordenada y paginada junta. */
+    public function testTodosJuntaVivosYEliminados()
+    {
+        list($r, $sql) = $this->eventos(['estado' => 'todos', 'q' => 'Corta']);
+
+        $this->assertSame('todos', $r->body['estado']);
+        $this->assertStringContainsString('UNION ALL', $sql);
+        $this->assertStringContainsString('FROM event_records r', $sql);
+        $this->assertStringContainsString('ORDER BY e.event_date DESC', $sql);
+        $this->assertSame([5, 5, '%Corta%', 5, 5, '%Corta%'], $this->db->paramsFor('FROM links l'));
+        $this->assertFalse($r->body['eventos'][0]['eliminado']);
+        $this->assertSame(100, $r->body['eventos'][0]['id']);
+    }
+
+    public function testProximosYPasadosNoTraenEliminados()
+    {
+        list(, $sql) = $this->eventos(['estado' => 'vencidos']);
+
+        $this->assertStringNotContainsString('event_records', $sql);
     }
 
     // ------------------------------------------------------------ paginación

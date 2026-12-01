@@ -323,3 +323,74 @@ describe('vendidasLegibles', () => {
       .toBe('6/80 vendidas · 2 reservadas');
   });
 });
+
+/** Un evento que se borró después de vender: sin link, con su registro. */
+const ELIMINADO = {
+  id: null,
+  record_id: 40,
+  eliminado: true,
+  text: 'Noche Borrada',
+  event_date: '2026-08-20',
+  event_time: '21:00:00',
+  event_address: '',
+  activo: false,
+  capacidad: 0,
+  ordenes: 2,
+  vendidas: 3,
+  reservadas: 0,
+  recaudado: 45000,
+};
+
+describe('BuscadorDeVentas con eventos eliminados', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn();
+  });
+
+  it('ofrece una solapa de Eliminados que los pide a la API', async () => {
+    await montar();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminados' }));
+
+    await waitFor(() => expect(ultimaUrl()).toContain('estado=eliminados'));
+  });
+
+  it('marca el evento eliminado y muestra sus totales como los demás', async () => {
+    await montar({ eventos: [EVENTO, ELIMINADO] });
+
+    expect(screen.getByText('Noche Borrada')).toBeInTheDocument();
+    expect(screen.getAllByText('Evento eliminado')).toHaveLength(1);
+    expect(screen.getByText('3 vendidas')).toBeInTheDocument();
+    expect(screen.getByText(/45\.000/)).toBeInTheDocument();
+  });
+
+  it('"Sólo con ventas" también vale en Eliminados', async () => {
+    await montar();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminados' }));
+    fireEvent.click(screen.getByLabelText('Sólo con ventas'));
+
+    await waitFor(() => {
+      expect(ultimaUrl()).toContain('estado=eliminados');
+      expect(ultimaUrl()).toContain('con_ventas=1');
+    });
+  });
+
+  it('al elegir un evento eliminado pide sus ventas por el registro, no por el link', async () => {
+    await montar({ eventos: [ELIMINADO] });
+
+    fireEvent.click(screen.getByText('Noche Borrada'));
+
+    await waitFor(() => expect(ultimaUrl()).toContain('ventas.php?record_id=40'));
+    expect(ultimaUrl()).not.toContain('link_id');
+    expect(screen.getByText('Evento eliminado')).toBeInTheDocument();
+  });
+
+  it('dice que no hay eliminados con ventas cuando la lista viene vacía', async () => {
+    await montar();
+    global.fetch.mockReturnValue(respuestaDe({ eventos: [] }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminados' }));
+
+    expect(await screen.findByText('No hay eventos eliminados con ventas.')).toBeInTheDocument();
+  });
+});

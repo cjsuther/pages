@@ -1,21 +1,28 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Search, Loader2, ArrowLeft, Ticket } from 'lucide-react';
+import { Search, Loader2, ArrowLeft, Ticket, Trash2 } from 'lucide-react';
 import PanelVentas from './PanelVentas';
 import { Campo } from './ui';
 import { formatearPrecio } from '../utils/entradas';
 
 /**
- * Próximos, pasados o todos. Arranca en los próximos: la pantalla se usa para
- * mirar cómo va la venta de lo que viene. Los pasados van del más reciente al
- * más viejo, y se llega hasta el último con "Ver más".
+ * Próximos, pasados, eliminados o todos. Arranca en los próximos: la pantalla
+ * se usa para mirar cómo va la venta de lo que viene. Los pasados van del más
+ * reciente al más viejo, y se llega hasta el último con "Ver más".
  *
- * Las claves son las que entiende la API (vigentes / vencidos / todos).
+ * Eliminados son los eventos que se borraron después de vender: el evento ya
+ * no existe, pero sus compras sí, y se ven en sólo lectura. Todos los incluye.
+ *
+ * Las claves son las que entiende la API (vigentes / vencidos / eliminados / todos).
  */
 export const ESTADOS = [
   { clave: 'vigentes', texto: 'Próximos' },
   { clave: 'vencidos', texto: 'Pasados' },
+  { clave: 'eliminados', texto: 'Eliminados' },
   { clave: 'todos', texto: 'Todos' },
 ];
+
+/** Un evento vivo se nombra por su link; uno borrado, por su registro. */
+export const claveDeEvento = (evento) => (evento.eliminado ? `eliminado-${evento.record_id}` : `evento-${evento.id}`);
 
 const CLAVES = ESTADOS.map((e) => e.clave);
 
@@ -140,9 +147,16 @@ function BuscadorDeVentas({ pageId, apiUrl, token, estadoInicial }) {
         </button>
 
         <h3 className="text-xl font-bold mb-1 tracking-tight">{elegido.text}</h3>
-        <p className="text-sm text-tinta-suave mb-6">{fechaLegible(elegido)}</p>
+        <p className="text-sm text-tinta-suave mb-6 flex items-center gap-2 flex-wrap">
+          {fechaLegible(elegido)}
+          {elegido.eliminado && <MarcaEliminado />}
+        </p>
 
-        <PanelVentas linkId={elegido.id} apiUrl={apiUrl} token={token} nombreEvento={elegido.text} />
+        {elegido.eliminado ? (
+          <PanelVentas recordId={elegido.record_id} apiUrl={apiUrl} token={token} nombreEvento={elegido.text} />
+        ) : (
+          <PanelVentas linkId={elegido.id} apiUrl={apiUrl} token={token} nombreEvento={elegido.text} />
+        )}
       </div>
     );
   }
@@ -236,7 +250,9 @@ function BuscadorDeVentas({ pageId, apiUrl, token, estadoInicial }) {
               ? 'No hay próximos shows con entradas. Probá con "Pasados" o "Todos".'
               : filtros.estado === 'vencidos'
                 ? 'Ningún show pasado tiene entradas cargadas.'
-                : 'Todavía no hay eventos con entradas en esta página.'}
+                : filtros.estado === 'eliminados'
+                  ? 'No hay eventos eliminados con ventas.'
+                  : 'Todavía no hay eventos con entradas en esta página.'}
         </p>
       )}
 
@@ -250,14 +266,17 @@ function BuscadorDeVentas({ pageId, apiUrl, token, estadoInicial }) {
 
           <ul className="divide-y divide-borde border border-borde">
             {eventos.map((evento) => (
-              <li key={evento.id}>
+              <li key={claveDeEvento(evento)}>
                 <button
                   onClick={() => setElegido(evento)}
                   className="w-full text-left px-5 py-4 hover:bg-papel-hueso transition-colors flex items-center justify-between gap-4 flex-wrap"
                 >
                   <span>
                     <span className="block font-bold">{evento.text}</span>
-                    <span className="block text-xs text-tinta-suave mt-1">{fechaLegible(evento)}</span>
+                    <span className="flex items-center gap-2 flex-wrap text-xs text-tinta-suave mt-1">
+                      {fechaLegible(evento)}
+                      {evento.eliminado && <MarcaEliminado />}
+                    </span>
                   </span>
 
                   <span className="flex items-center gap-4 text-sm">
@@ -296,6 +315,16 @@ function BuscadorDeVentas({ pageId, apiUrl, token, estadoInicial }) {
         </>
       )}
     </div>
+  );
+}
+
+/** El evento se borró: sus ventas quedan, en sólo lectura. */
+function MarcaEliminado() {
+  return (
+    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-papel-hueso border border-borde text-xs font-semibold text-tinta-media">
+      <Trash2 className="w-3 h-3" aria-hidden="true" />
+      Evento eliminado
+    </span>
   );
 }
 

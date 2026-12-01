@@ -89,6 +89,40 @@ class PageAccess
     }
 
     /**
+     * Si puede ver las ventas de un evento por su registro (event_records).
+     *
+     * Es el camino para un evento borrado: su link ya no existe y con él se
+     * fue la forma de saber de qué página era. Lo que queda es
+     * event_record_pages, que se congela al borrar el evento (ver
+     * migration_clientes.sql): la organizadora y las colaboradoras de ese
+     * momento. Las mismas páginas que ven a esos compradores en Clientes.
+     *
+     * Con $soloOrganizadora se excluye a las colaboradoras: devolver plata
+     * sale de la cuenta de Mercado Pago de quien organiza, y una página que
+     * colaboró no tiene por qué decidir eso.
+     */
+    public static function canManageRecord($db, $recordId, $userId, $soloOrganizadora = false)
+    {
+        if (Plataforma::esAdmin($db, $userId)) {
+            return self::existe($db, 'event_records', $recordId);
+        }
+
+        $stmt = $db->prepare('
+            SELECT 1 FROM event_record_pages rp
+            JOIN pages p ON p.id = rp.page_id
+            WHERE rp.record_id = ?' . ($soloOrganizadora ? " AND rp.rol = 'organizador'" : '') . ' AND (
+                p.user_id = ?
+                OR EXISTS (
+                    SELECT 1 FROM page_admins pa
+                    WHERE pa.page_id = p.id AND pa.user_id = ? AND pa.status = "accepted"
+                )
+            ) LIMIT 1
+        ');
+        $stmt->execute([(int) $recordId, $userId, $userId]);
+        return (bool) $stmt->fetchColumn();
+    }
+
+    /**
      * Para la plataforma la pregunta ya no es de quién es, sino si existe.
      * Igual hay que hacerla: sin esto un id inventado daría permiso y el
      * handler seguiría de largo hasta romperse más adelante.
