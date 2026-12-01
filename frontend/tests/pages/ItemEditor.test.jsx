@@ -689,6 +689,25 @@ describe('ItemEditor', () => {
       expect(screen.getByRole('button', { name: 'Ventas' })).toBeInTheDocument();
     });
 
+    /** El acceso "Ventas" de la lista de eventos pasados del editor. */
+    it('con ?tab=ventas abre directo las ventas del evento', async () => {
+      const { llamadas } = mockFetch({
+        'pages/detail.php': { page: conItem({ text: 'Show viejo', event_due: '1' }, 'eventos') },
+        'entradas/ventas.php': { status: 403, body: { error: 'sin permiso en el test' } },
+        'entradas/evento.php': { entradas: null, cobros: { configurado: false }, ocupadas: 0, comision: 0 },
+        'collaborations/index.php': { collaboration_id: 40 },
+      });
+
+      renderConProviders(<ItemEditor />, {
+        auth: autenticado(),
+        route: '/page/5/item/100?tab=ventas',
+        path: '/page/:id/item/:linkId',
+        rutasExtra: [editorDePrueba],
+      });
+
+      await waitFor(() => expect(llamadas.some((l) => l.url.includes('entradas/ventas.php?link_id=100'))).toBe(true));
+    });
+
     it('un evento tiene la solapa de invitados', async () => {
       await render({
         page: conItem({ event_latitude: '-34.6', event_longitude: '-58.4' }, 'eventos'),

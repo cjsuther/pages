@@ -15,12 +15,14 @@
 class Entradas
 {
     /**
-     * Tope del listado de eventos con entradas.
+     * Eventos por página del listado de eventos con entradas.
      *
-     * No es paginación: es una red. Una página con cientos de shows no puede
-     * mandarlos todos de una, y para llegar a uno viejo está el buscador.
+     * Antes había un tope fijo de 200 sin forma de pedir los siguientes: una
+     * página con muchos shows vendidos perdía los más viejos sin enterarse.
+     * Ahora se pagina y la pantalla tiene "Ver más" hasta el último.
      */
-    const LIMITE_EVENTOS = 200;
+    const EVENTOS_POR_PAGINA = 50;
+    const MAX_EVENTOS_POR_PAGINA = 100;
 
     /** Minutos que se sostiene el cupo mientras la persona paga. */
     const MINUTOS_DE_RESERVA = 15;
@@ -1213,6 +1215,114 @@ class Entradas
 
     public static function eventosConEntradas($db, $pageId, array $filtros = [])
     {
+        list($where, $params, $estado) = self::filtrosDeEventos($pageId, $filtros);
+
+        $limite = isset($filtros['limite']) ? (int) $filtros['limite'] : self::EVENTOS_POR_PAGINA;
+        $limite = max(1, min(self::MAX_EVENTOS_POR_PAGINA, $limite));
+        $offset = isset($filtros['offset']) ? max(0, (int) $filtros['offset']) : 0;
+
+        // Lo que viene se lee del más cercano al más lejano: el show de esta
+        // semana tiene que estar en la primera tanda. Lo que ya pasó (y la
+        // lista completa), del más reciente al más viejo. Los sin fecha van al
+        // final de los próximos, donde no tapan a los que sí tienen.
+        $orden = $estado === 'vigentes'
+            ? 'l.event_date IS NULL, l.event_date ASC, l.event_time ASC, l.id ASC'
+            : 'l.event_date DESC, l.event_time DESC, l.id DESC';
+
+        // Las ventas se resumen aparte y se pegan por link_id. Agrupar en la
+        // consulta de afuera obligaría a listar cada columna del evento en el
+        // GROUP BY o a depender de que el servidor no tenga ONLY_FULL_GROUP_BY,
+        // que es una condición del entorno y no algo que podamos garantizar.
+        $stmt = $db->prepare('
+            SELECT l.id, l.text, l.event_date, l.event_time, l.event_address,
+                   et.activo, et.capacidad, et.precio, et.moneda,
+                   COALESCE(v.ordenes, 0)    AS ordenes,
+                   COALESCE(v.vendidas, 0)   AS vendidas,
+                   COALESCE(v.reservadas, 0) AS reservadas,
+                   COALESCE(v.recaudado, 0)  AS recaudado,
+                   COALESCE(v.invitados, 0)  AS invitados
+            ' . self::desdeEventosConEntradas() . '
+            WHERE ' . implode(' AND ', $where) . '
+            ORDER BY ' . $orden . '
+            LIMIT ' . $limite . ' OFFSET ' . $offset . '
+        ');
+        $stmt->execute($params);
+
+        $eventos = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($eventos as $i => $evento) {
+            $eventos[$i]['activo'] = !empty($evento['activo']);
+            $eventos[$i]['capacidad'] = (int) $evento['capacidad'];
+            $eventos[$i]['ordenes'] = (int) $evento['ordenes'];
+            $eventos[$i]['vendidas'] = (int) $evento['vendidas'];
+            $eventos[$i]['reservadas'] = (int) $evento['reservadas'];
+            $eventos[$i]['recaudado'] = round((float) $evento['recaudado'], 2);
+            $eventos[$i]['invitados'] = isset($evento['invitados']) ? (int) $evento['invitados'] : 0;
+        }
+
+        return $eventos;
+    }
+
+    /**
+     * Cuántos eventos cumplen los mismos filtros que eventosConEntradas, sin
+     * paginar: para decir "50 de 312" y saber si hay más.
+     */
+    public static function contarEventosConEntradas($db, $pageId, array $filtros = [])
+    {
+        list($where, $params) = self::filtrosDeEventos($pageId, $filtros);
+
+        $stmt = $db->prepare('
+            SELECT COUNT(*) AS total
+            ' . self::desdeEventosConEntradas() . '
+            WHERE ' . implode(' AND ', $where) . '
+        ');
+        $stmt->execute($params);
+
+        return (int) $stmt->fetchColumn();
+    }
+
+    /**
+     * El FROM del listado: los eventos de la página con su configuración de
+     * entradas y el resumen de sus ventas.
+     *
+     * El resumen se calcula sólo sobre las órdenes de los eventos de esta
+     * página (usa idx_evento_estado): agrupar ticket_orders entero cada vez
+     * que alguien pide una tanda sería recorrer las ventas de todo el sitio.
+     * Lleva un ? para el page_id, que filtrosDeEventos pone primero.
+     */
+    private static function desdeEventosConEntradas()
+    {
+        return '
+            FROM links l
+            JOIN link_groups lg ON l.group_id = lg.id
+            LEFT JOIN event_ticketing et ON et.link_id = l.id
+            LEFT JOIN (
+                SELECT o.link_id,
+                       COUNT(*) AS ordenes,
+                       SUM(CASE WHEN o.estado = \'pagada\' AND o.origen = \'venta\' THEN o.cantidad END) AS vendidas,
+                       SUM(CASE WHEN o.estado = \'reservada\'
+                            AND (o.reserva_vence_en IS NULL OR o.reserva_vence_en > NOW())
+                            THEN o.cantidad END) AS reservadas,
+                       -- Una devuelta entera queda cancelada pero se cobró: cuenta,
+                       -- como en el panel de ventas.
+                       SUM(CASE WHEN (o.estado = \'pagada\' OR (o.estado = \'cancelada\' AND o.devuelto > 0))
+                                 AND o.origen = \'venta\' THEN o.total END) AS recaudado,
+                       SUM(CASE WHEN o.estado = \'pagada\' AND o.origen = \'invitacion\' THEN o.cantidad END) AS invitados
+                FROM ticket_orders o
+                JOIN links lo ON lo.id = o.link_id
+                JOIN link_groups lgo ON lgo.id = lo.group_id
+                WHERE lgo.page_id = ?
+                GROUP BY o.link_id
+            ) v ON v.link_id = l.id';
+    }
+
+    /**
+     * Condiciones y parámetros del listado de eventos con entradas.
+     *
+     * @return array [where, params, estado]
+     */
+    private static function filtrosDeEventos($pageId, array $filtros)
+    {
         // Aparece si tiene entradas configuradas o si alguna vez tuvo una
         // compra: apagar las entradas de un show vendido no puede esconder lo
         // ya vendido.
@@ -1221,7 +1331,8 @@ class Entradas
             "lg.type = 'eventos'",
             '(et.id IS NOT NULL OR v.link_id IS NOT NULL)',
         ];
-        $params = [(int) $pageId];
+        // El primero es el de la subconsulta de ventas, que va antes en el SQL.
+        $params = [(int) $pageId, (int) $pageId];
 
         $texto = isset($filtros['texto']) ? trim((string) $filtros['texto']) : '';
 
@@ -1241,10 +1352,9 @@ class Entradas
             }
         }
 
-        // Vencido o no. Por defecto se muestran los que todavía no pasaron:
-        // la lista se usa para mirar cómo va la venta de lo que viene, y con
-        // el histórico entero adelante hay que buscar el show de esta semana
-        // entre todos los del año pasado.
+        // Vencido o no, según la fecha de Argentina (ver Fechas). Por defecto
+        // se muestran los que todavía no pasaron: la lista se usa para mirar
+        // cómo va la venta de lo que viene.
         //
         // Un evento sin fecha no está vencido: no hay contra qué compararlo, y
         // esconderlo lo dejaría fuera de las dos listas.
@@ -1258,55 +1368,14 @@ class Entradas
             $params[] = Fechas::hoy();
         }
 
-        // Las ventas se resumen aparte y se pegan por link_id. Agrupar en la
-        // consulta de afuera obligaría a listar cada columna del evento en el
-        // GROUP BY o a depender de que el servidor no tenga ONLY_FULL_GROUP_BY,
-        // que es una condición del entorno y no algo que podamos garantizar.
-        $stmt = $db->prepare('
-            SELECT l.id, l.text, l.event_date, l.event_time, l.event_address,
-                   et.activo, et.capacidad, et.precio, et.moneda,
-                   COALESCE(v.ordenes, 0)    AS ordenes,
-                   COALESCE(v.vendidas, 0)   AS vendidas,
-                   COALESCE(v.reservadas, 0) AS reservadas,
-                   COALESCE(v.recaudado, 0)  AS recaudado,
-                   COALESCE(v.invitados, 0)  AS invitados
-            FROM links l
-            JOIN link_groups lg ON l.group_id = lg.id
-            LEFT JOIN event_ticketing et ON et.link_id = l.id
-            LEFT JOIN (
-                SELECT link_id,
-                       COUNT(*) AS ordenes,
-                       SUM(CASE WHEN estado = \'pagada\' AND origen = \'venta\' THEN cantidad END) AS vendidas,
-                       SUM(CASE WHEN estado = \'reservada\'
-                            AND (reserva_vence_en IS NULL OR reserva_vence_en > NOW())
-                            THEN cantidad END) AS reservadas,
-                       -- Una devuelta entera queda cancelada pero se cobró: cuenta,
-                       -- como en el panel de ventas.
-                       SUM(CASE WHEN (estado = \'pagada\' OR (estado = \'cancelada\' AND devuelto > 0))
-                                 AND origen = \'venta\' THEN total END) AS recaudado,
-                       SUM(CASE WHEN estado = \'pagada\' AND origen = \'invitacion\' THEN cantidad END) AS invitados
-                FROM ticket_orders
-                GROUP BY link_id
-            ) v ON v.link_id = l.id
-            WHERE ' . implode(' AND ', $where) . '
-            ORDER BY l.event_date DESC, l.id DESC
-            LIMIT ' . self::LIMITE_EVENTOS . '
-        ');
-        $stmt->execute($params);
-
-        $eventos = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-        foreach ($eventos as $i => $evento) {
-            $eventos[$i]['activo'] = !empty($evento['activo']);
-            $eventos[$i]['capacidad'] = (int) $evento['capacidad'];
-            $eventos[$i]['ordenes'] = (int) $evento['ordenes'];
-            $eventos[$i]['vendidas'] = (int) $evento['vendidas'];
-            $eventos[$i]['reservadas'] = (int) $evento['reservadas'];
-            $eventos[$i]['recaudado'] = round((float) $evento['recaudado'], 2);
-            $eventos[$i]['invitados'] = isset($evento['invitados']) ? (int) $evento['invitados'] : 0;
+        // Sólo los que vendieron algo: una entrada pagada o plata cobrada
+        // (una compra devuelta entera ya no tiene entradas, pero se cobró y
+        // hay que poder llegar a su devolución).
+        if (!empty($filtros['con_ventas'])) {
+            $where[] = '(COALESCE(v.vendidas, 0) > 0 OR COALESCE(v.recaudado, 0) > 0)';
         }
 
-        return $eventos;
+        return [$where, $params, $estado];
     }
 
     /** Tope de planos para copiar: los de los shows más recientes alcanzan. */

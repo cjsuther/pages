@@ -1,19 +1,23 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, Loader2, ArrowLeft, Ticket } from 'lucide-react';
 import PanelVentas from './PanelVentas';
 import { Campo } from './ui';
 import { formatearPrecio } from '../utils/entradas';
 
 /**
- * Vencido o no. Arranca en los que todavía no pasaron: la pantalla se usa para
- * mirar cómo va la venta de lo que viene, y con el histórico entero adelante
- * hay que buscar el show de esta semana entre todos los del año pasado.
+ * Próximos, pasados o todos. Arranca en los próximos: la pantalla se usa para
+ * mirar cómo va la venta de lo que viene. Los pasados van del más reciente al
+ * más viejo, y se llega hasta el último con "Ver más".
+ *
+ * Las claves son las que entiende la API (vigentes / vencidos / todos).
  */
-const ESTADOS = [
-  { clave: 'vigentes', texto: 'Sin vencer' },
-  { clave: 'vencidos', texto: 'Vencidos' },
+export const ESTADOS = [
+  { clave: 'vigentes', texto: 'Próximos' },
+  { clave: 'vencidos', texto: 'Pasados' },
   { clave: 'todos', texto: 'Todos' },
 ];
+
+const CLAVES = ESTADOS.map((e) => e.clave);
 
 /**
  * Las ventas de todos los eventos de una página, sin pasar por el editor.
@@ -22,50 +26,78 @@ const ESTADOS = [
  * para eso hay que acordarse en qué grupo quedó cargado. Acá se busca por
  * nombre o por fecha y se entra directo.
  *
+ * El listado viene de a tandas: una página con cientos de shows vendidos no se
+ * pide entera, y antes un tope fijo dejaba afuera a los más viejos sin avisar.
+ *
  * El listado es un índice, no un informe: da lo justo para reconocer el show y
  * ver de un vistazo cuánto lleva vendido. El detalle —quién compró, con qué
- * teléfono, cancelar una compra— sigue siendo el mismo panel que se ve desde el
- * evento, para que no haya dos pantallas que digan cosas parecidas de maneras
- * distintas.
+ * teléfono, cancelar una compra, el Excel— sigue siendo el mismo panel que se
+ * ve desde el evento, para que no haya dos pantallas que digan cosas parecidas
+ * de maneras distintas.
  */
-function BuscadorDeVentas({ pageId, apiUrl, token }) {
-  const [filtros, setFiltros] = useState({ q: '', desde: '', hasta: '', estado: 'vigentes' });
+function BuscadorDeVentas({ pageId, apiUrl, token, estadoInicial }) {
+  const [filtros, setFiltros] = useState({
+    q: '',
+    desde: '',
+    hasta: '',
+    estado: CLAVES.includes(estadoInicial) ? estadoInicial : 'vigentes',
+    conVentas: false,
+  });
   const [eventos, setEventos] = useState(null);
+  const [total, setTotal] = useState(0);
+  const [pagina, setPagina] = useState(1);
+  const [hayMas, setHayMas] = useState(false);
   const [cargando, setCargando] = useState(true);
+  const [cargandoMas, setCargandoMas] = useState(false);
   const [error, setError] = useState(null);
   const [elegido, setElegido] = useState(null);
+  // Cada búsqueda lleva un número: si cambian los filtros mientras llega una
+  // tanda, esa respuesta ya no corresponde y se descarta.
+  const pedido = useRef(0);
+
+  const pedir = async (numeroDePagina) => {
+    const query = new URLSearchParams({ page_id: pageId, pagina: String(numeroDePagina) });
+
+    if (filtros.q) query.set('q', filtros.q);
+    if (filtros.desde) query.set('desde', filtros.desde);
+    if (filtros.hasta) query.set('hasta', filtros.hasta);
+    query.set('estado', filtros.estado);
+    if (filtros.conVentas) query.set('con_ventas', '1');
+
+    const r = await fetch(`${apiUrl}/entradas/eventos.php?${query}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const cuerpo = await r.json();
+
+    if (!r.ok) throw new Error(cuerpo.error || 'No pudimos buscar los eventos');
+
+    return cuerpo;
+  };
+
+  const recibir = (cuerpo, numeroDePagina, anteriores) => {
+    const todos = anteriores.concat(cuerpo.eventos || []);
+
+    setEventos(todos);
+    setPagina(numeroDePagina);
+    setTotal(typeof cuerpo.total === 'number' ? cuerpo.total : todos.length);
+    setHayMas(Boolean(cuerpo.hay_mas));
+  };
 
   useEffect(() => {
-    let vigente = true;
+    const numero = ++pedido.current;
 
     const buscar = async () => {
       setCargando(true);
       setError(null);
 
-      const query = new URLSearchParams({ page_id: pageId });
-
-      Object.entries(filtros).forEach(([clave, valor]) => {
-        if (valor) query.set(clave, valor);
-      });
-
       try {
-        const r = await fetch(`${apiUrl}/entradas/eventos.php?${query}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const cuerpo = await r.json();
-
-        if (!vigente) return;
-
-        if (!r.ok) {
-          setError(cuerpo.error || 'No pudimos buscar los eventos');
-          return;
-        }
-
-        setEventos(cuerpo.eventos || []);
+        const cuerpo = await pedir(1);
+        if (numero !== pedido.current) return;
+        recibir(cuerpo, 1, []);
       } catch (e) {
-        if (vigente) setError('No pudimos buscar los eventos');
+        if (numero === pedido.current) setError(e.message || 'No pudimos buscar los eventos');
       } finally {
-        if (vigente) setCargando(false);
+        if (numero === pedido.current) setCargando(false);
       }
     };
 
@@ -74,11 +106,25 @@ function BuscadorDeVentas({ pageId, apiUrl, token }) {
     // las respuestas pueden llegar desordenadas.
     const id = setTimeout(buscar, filtros.q ? 300 : 0);
 
-    return () => {
-      vigente = false;
-      clearTimeout(id);
-    };
+    return () => clearTimeout(id);
   }, [pageId, apiUrl, token, filtros]);
+
+  const verMas = async () => {
+    const numero = pedido.current;
+    const siguiente = pagina + 1;
+    setCargandoMas(true);
+    setError(null);
+
+    try {
+      const cuerpo = await pedir(siguiente);
+      if (numero !== pedido.current) return;
+      recibir(cuerpo, siguiente, eventos || []);
+    } catch (e) {
+      if (numero === pedido.current) setError(e.message || 'No pudimos traer más eventos');
+    } finally {
+      if (numero === pedido.current) setCargandoMas(false);
+    }
+  };
 
   const cambiar = (clave) => (e) => setFiltros({ ...filtros, [clave]: e.target.value });
 
@@ -101,24 +147,38 @@ function BuscadorDeVentas({ pageId, apiUrl, token }) {
     );
   }
 
+  const hayFiltros = filtros.q || filtros.desde || filtros.hasta || filtros.conVentas;
+
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-2 mb-4" role="group" aria-label="Estado de los shows">
-        {ESTADOS.map(({ clave, texto }) => (
-          <button
-            key={clave}
-            type="button"
-            onClick={() => setFiltros({ ...filtros, estado: clave })}
-            aria-pressed={filtros.estado === clave}
-            className={`px-4 py-2 rounded-full text-sm font-semibold border transition-colors ${
-              filtros.estado === clave
-                ? 'bg-verde text-verde-tinta border-verde'
-                : 'bg-white text-tinta-media border-borde hover:border-borde-fuerte hover:text-tinta'
-            }`}
-          >
-            {texto}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Estado de los shows">
+          {ESTADOS.map(({ clave, texto }) => (
+            <button
+              key={clave}
+              type="button"
+              onClick={() => setFiltros({ ...filtros, estado: clave })}
+              aria-pressed={filtros.estado === clave}
+              className={`px-4 py-2 rounded-full text-sm font-semibold border transition-colors ${
+                filtros.estado === clave
+                  ? 'bg-verde text-verde-tinta border-verde'
+                  : 'bg-white text-tinta-media border-borde hover:border-borde-fuerte hover:text-tinta'
+              }`}
+            >
+              {texto}
+            </button>
+          ))}
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-tinta-media ml-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={filtros.conVentas}
+            onChange={(e) => setFiltros({ ...filtros, conVentas: e.target.checked })}
+            className="w-4 h-4 accent-verde"
+          />
+          Sólo con ventas
+        </label>
       </div>
 
       <div className="grid gap-3 md:grid-cols-[1fr_auto_auto] mb-6">
@@ -158,7 +218,7 @@ function BuscadorDeVentas({ pageId, apiUrl, token }) {
       </div>
 
       {error && (
-        <p className="text-sm text-red-700 border border-red-200 bg-red-50 p-4">{error}</p>
+        <p className="text-sm text-red-700 border border-red-200 bg-red-50 p-4 mb-4">{error}</p>
       )}
 
       {cargando && (
@@ -170,47 +230,78 @@ function BuscadorDeVentas({ pageId, apiUrl, token }) {
 
       {!cargando && !error && eventos && eventos.length === 0 && (
         <p className="text-tinta-suave py-8">
-          {filtros.q || filtros.desde || filtros.hasta
+          {hayFiltros
             ? 'Ningún evento con entradas coincide con la búsqueda.'
             : filtros.estado === 'vigentes'
-              ? 'No hay shows sin vencer con entradas. Probá con "Vencidos" o "Todos".'
+              ? 'No hay próximos shows con entradas. Probá con "Pasados" o "Todos".'
               : filtros.estado === 'vencidos'
-                ? 'Ningún show vencido tiene entradas cargadas.'
+                ? 'Ningún show pasado tiene entradas cargadas.'
                 : 'Todavía no hay eventos con entradas en esta página.'}
         </p>
       )}
 
-      {!cargando && !error && eventos && eventos.length > 0 && (
-        <ul className="divide-y divide-borde border border-borde">
-          {eventos.map((evento) => (
-            <li key={evento.id}>
-              <button
-                onClick={() => setElegido(evento)}
-                className="w-full text-left px-5 py-4 hover:bg-papel-hueso transition-colors flex items-center justify-between gap-4 flex-wrap"
-              >
-                <span>
-                  <span className="block font-bold">{evento.text}</span>
-                  <span className="block text-xs text-tinta-suave mt-1">{fechaLegible(evento)}</span>
-                </span>
+      {!cargando && eventos && eventos.length > 0 && (
+        <>
+          <p className="text-xs text-tinta-suave mb-2" aria-live="polite">
+            {eventos.length < total
+              ? `Mostrando ${eventos.length} de ${total} eventos`
+              : `${total} ${total === 1 ? 'evento' : 'eventos'}`}
+          </p>
 
-                <span className="flex items-center gap-4 text-sm">
-                  <span className="flex items-center gap-2 text-tinta-media">
-                    <Ticket className="w-4 h-4 text-tinta-suave" />
-                    {vendidasLegibles(evento)}
+          <ul className="divide-y divide-borde border border-borde">
+            {eventos.map((evento) => (
+              <li key={evento.id}>
+                <button
+                  onClick={() => setElegido(evento)}
+                  className="w-full text-left px-5 py-4 hover:bg-papel-hueso transition-colors flex items-center justify-between gap-4 flex-wrap"
+                >
+                  <span>
+                    <span className="block font-bold">{evento.text}</span>
+                    <span className="block text-xs text-tinta-suave mt-1">{fechaLegible(evento)}</span>
                   </span>
-                  {evento.recaudado > 0 && (
-                    <span className="text-verde-oscuro font-bold">
-                      {formatearPrecio(evento.recaudado)}
-                    </span>
-                  )}
-                </span>
+
+                  <span className="flex items-center gap-4 text-sm">
+                    {tieneVentas(evento) ? (
+                      <span className="flex items-center gap-2 text-tinta-media">
+                        <Ticket className="w-4 h-4 text-tinta-suave" />
+                        {vendidasLegibles(evento)}
+                      </span>
+                    ) : (
+                      <span className="text-xs text-tinta-suave">Sin ventas</span>
+                    )}
+                    {evento.recaudado > 0 && (
+                      <span className="text-verde-oscuro font-bold">
+                        {formatearPrecio(evento.recaudado)}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          {hayMas && (
+            <div className="mt-4 flex justify-center">
+              <button
+                type="button"
+                onClick={verMas}
+                disabled={cargandoMas}
+                className="flex items-center gap-2 px-5 py-2 rounded-full border border-borde text-sm font-semibold text-tinta-media hover:border-borde-fuerte hover:text-tinta disabled:opacity-60"
+              >
+                {cargandoMas && <Loader2 className="w-4 h-4 animate-spin" />}
+                {cargandoMas ? 'Cargando…' : 'Ver más'}
               </button>
-            </li>
-          ))}
-        </ul>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
+}
+
+/** ¿Vendió algo? Una compra devuelta entera ya no tiene entradas, pero se cobró. */
+export function tieneVentas(evento) {
+  return Number(evento.vendidas) > 0 || Number(evento.reservadas) > 0 || Number(evento.recaudado) > 0;
 }
 
 /** Fecha y hora del evento como se leen acá. Sin fecha, no se inventa nada. */

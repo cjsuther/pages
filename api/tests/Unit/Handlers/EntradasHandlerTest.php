@@ -661,6 +661,151 @@ class EntradasHandlerTest extends HandlerTestCase
         $this->assertStringContainsString('et.id IS NOT NULL OR v.link_id IS NOT NULL', $sql);
     }
 
+    // ------------------------------------------------------------ paginación
+
+    /** n eventos con entradas para la consulta del listado. */
+    private function hayNEventos($n)
+    {
+        $filas = [];
+
+        for ($i = 0; $i < $n; $i++) {
+            $filas[] = [
+                'id' => 1000 + $i, 'text' => "Show $i", 'event_date' => '2025-01-01',
+                'event_time' => '21:00:00', 'event_address' => '', 'activo' => 1, 'capacidad' => 50,
+                'precio' => '1000.00', 'moneda' => 'ARS', 'ordenes' => 1, 'vendidas' => 1,
+                'reservadas' => 0, 'recaudado' => '1000.00',
+            ];
+        }
+
+        $this->db->onSelect('SELECT COUNT(*) AS total', [['total' => 150]]);
+        $this->db->onSelect('FROM links l', $filas);
+    }
+
+    private function listado(array $params)
+    {
+        $this->puedeAdministrar();
+
+        return EntradasHandler::eventos($this->db,
+            new Request('GET', [], $params + ['page_id' => 5], $this->sesion()));
+    }
+
+    /**
+     * Antes había un tope fijo de 200 y nada más: con más shows vendidos que
+     * eso, los más viejos quedaban afuera sin aviso. Ahora va de a tandas.
+     */
+    public function testElListadoVaDeATandasConLimiteYOffset()
+    {
+        $this->hayNEventos(50);
+
+        $r = $this->listado(['estado' => 'vencidos', 'pagina' => 3]);
+
+        $sql = $this->db->callsFor('FROM links l')[0]['sql'];
+        $this->assertStringContainsString('LIMIT 50 OFFSET 100', $sql);
+        $this->assertSame(3, $r->body['pagina']);
+        $this->assertSame(50, $r->body['por_pagina']);
+    }
+
+    public function testDiceCuantosHayYSiQuedanMas()
+    {
+        $this->hayNEventos(50);
+
+        $r = $this->listado(['estado' => 'vencidos']);
+
+        $this->assertSame(150, $r->body['total']);
+        $this->assertTrue($r->body['hay_mas']);
+    }
+
+    public function testEnLaUltimaTandaNoQuedanMas()
+    {
+        $this->hayNEventos(50);
+
+        $r = $this->listado(['estado' => 'vencidos', 'pagina' => 3]);
+
+        $this->assertFalse($r->body['hay_mas'], '100 + 50 = 150: no hay más');
+    }
+
+    /** Si la primera tanda no se llena, el total ya se sabe: no se cuenta aparte. */
+    public function testUnaPrimeraTandaIncompletaNoCuentaAparte()
+    {
+        $this->hayNEventos(3);
+
+        $r = $this->listado(['estado' => 'todos']);
+
+        $this->assertSame(3, $r->body['total']);
+        $this->assertFalse($r->body['hay_mas']);
+        $this->assertCount(0, $this->db->callsFor('SELECT COUNT(*) AS total'));
+    }
+
+    /** Nadie pide mil de una: el tamaño de la tanda tiene techo. */
+    public function testElTamanioDeLaTandaTieneTecho()
+    {
+        $this->hayNEventos(3);
+
+        $r = $this->listado(['por_pagina' => 5000, 'pagina' => -4]);
+
+        $sql = $this->db->callsFor('FROM links l')[0]['sql'];
+        $this->assertStringContainsString('LIMIT 100 OFFSET 0', $sql);
+        $this->assertSame(1, $r->body['pagina']);
+    }
+
+    /** Lo que pasó, del más reciente al más viejo: el último show arriba. */
+    public function testLosVencidosVanDelMasRecienteAlMasViejo()
+    {
+        $this->hayNEventos(1);
+        $this->listado(['estado' => 'vencidos']);
+
+        $sql = $this->db->callsFor('FROM links l')[0]['sql'];
+        $this->assertStringContainsString('ORDER BY l.event_date DESC', $sql);
+    }
+
+    /** Lo que viene, del más cercano: el show de esta semana en la primera tanda. */
+    public function testLosProximosVanDelMasCercanoAlMasLejano()
+    {
+        $this->hayNEventos(1);
+        $this->listado([]);
+
+        $sql = $this->db->callsFor('FROM links l')[0]['sql'];
+        $this->assertStringContainsString('l.event_date ASC', $sql);
+    }
+
+    public function testSePuedenPedirSoloLosQueVendieron()
+    {
+        $this->hayNEventos(1);
+        $this->listado(['estado' => 'vencidos', 'con_ventas' => '1']);
+
+        $sql = $this->db->callsFor('FROM links l')[0]['sql'];
+        $this->assertStringContainsString('COALESCE(v.vendidas, 0) > 0', $sql);
+    }
+
+    public function testSinPedirloAparecenTambienLosQueNoVendieron()
+    {
+        $this->hayNEventos(1);
+        $this->listado(['estado' => 'vencidos']);
+
+        $sql = $this->db->callsFor('FROM links l')[0]['sql'];
+        $this->assertStringNotContainsString('COALESCE(v.vendidas, 0) > 0', $sql);
+    }
+
+    /** Vencido es antes de hoy en Argentina, no en el reloj del servidor. */
+    public function testVencidoSeDecideConLaFechaDeArgentina()
+    {
+        $this->hayNEventos(1);
+        $this->listado(['estado' => 'vencidos']);
+
+        $this->assertContains(\Fechas::hoy(), $this->db->paramsFor('FROM links l'));
+    }
+
+    /** Las ventas que se resumen son sólo las de la página, no las de todo el sitio. */
+    public function testElResumenDeVentasSeLimitaALaPagina()
+    {
+        $this->hayNEventos(1);
+        $this->listado(['estado' => 'vencidos']);
+
+        $sql = $this->db->callsFor('FROM links l')[0]['sql'];
+        $this->assertStringContainsString('WHERE lgo.page_id = ?', $sql);
+        $this->assertSame([5, 5], array_slice($this->db->paramsFor('FROM links l'), 0, 2));
+    }
+
     // ------------------------------------------------------ exportación segura
 
     /**

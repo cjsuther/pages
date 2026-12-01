@@ -750,7 +750,75 @@ describe('PageEditor — flujos de edición', () => {
         }),
       }, 'Contenido');
 
+      fireEvent.click(screen.getByRole('button', { name: /Eventos pasados \(1\)/ }));
+
       expect(screen.getByText('¡Evento vencido!')).toBeInTheDocument();
+    });
+
+    describe('eventos pasados', () => {
+      /** n eventos vencidos, uno por día hacia atrás: el 0 es el más reciente. */
+      const vencidos = (n) => Array.from({ length: n }, (_, i) => {
+        const d = new Date(Date.UTC(2026, 10, 29) - i * 86400000).toISOString().slice(0, 10);
+        return link({ id: 1000 + i, text: `Pasado ${i}`, event_date: d, event_time: '21:00', event_due: '1' });
+      });
+
+      const conPasados = (n, vigentes = []) => render({
+        page: pagina({
+          groups: [grupo({ id: 20, type: 'eventos', links: [...vencidos(n).reverse(), ...vigentes] })],
+        }),
+      }, 'Contenido');
+
+      it('van aparte y plegados, sin tapar a los que vienen', async () => {
+        await conPasados(3, [link({ id: 50, text: 'El de esta semana', event_date: '2026-12-02', event_due: '0' })]);
+
+        expect(screen.getByText('El de esta semana')).toBeInTheDocument();
+        expect(screen.queryByText('Pasado 0')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Eventos pasados \(3\)/ }))
+          .toHaveAttribute('aria-expanded', 'false');
+      });
+
+      it('al abrirlos van del más reciente al más viejo', async () => {
+        await conPasados(3);
+
+        fireEvent.click(screen.getByRole('button', { name: /Eventos pasados/ }));
+
+        const nombres = screen.getAllByText(/^Pasado \d+$/).map((n) => n.textContent);
+        expect(nombres).toEqual(['Pasado 0', 'Pasado 1', 'Pasado 2']);
+      });
+
+      it('con 150 pasados se llega al más viejo con "Ver más"', async () => {
+        await conPasados(150);
+
+        fireEvent.click(screen.getByRole('button', { name: /Eventos pasados \(150\)/ }));
+        expect(screen.getAllByText(/^Pasado \d+$/)).toHaveLength(20);
+
+        while (screen.queryByRole('button', { name: 'Ver más' })) {
+          fireEvent.click(screen.getByRole('button', { name: 'Ver más' }));
+        }
+
+        expect(screen.getAllByText(/^Pasado \d+$/)).toHaveLength(150);
+        expect(screen.getByText('Pasado 149')).toBeInTheDocument();
+      });
+
+      it('se buscan por nombre', async () => {
+        await conPasados(150);
+
+        fireEvent.click(screen.getByRole('button', { name: /Eventos pasados/ }));
+        fireEvent.change(screen.getByLabelText('Buscar un evento pasado'), { target: { value: 'Pasado 148' } });
+
+        expect(screen.getAllByText(/^Pasado \d+$/).map((n) => n.textContent)).toEqual(['Pasado 148']);
+      });
+
+      it('cada uno lleva directo a sus ventas', async () => {
+        await conPasados(1);
+
+        fireEvent.click(screen.getByRole('button', { name: /Eventos pasados/ }));
+
+        expect(screen.getByRole('link', { name: 'Ventas de Pasado 0' }))
+          .toHaveAttribute('href', '/page/5/item/1000?tab=ventas');
+        expect(screen.getByRole('link', { name: 'Ver lo vendido en los pasados' }))
+          .toHaveAttribute('href', '/page/5?s=ventas&v=entradas&estado=vencidos');
+      });
     });
 
     it('los grupos de eventos no ofrecen reordenar', async () => {

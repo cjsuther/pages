@@ -8,6 +8,7 @@ import SeccionEntradas from '../components/SeccionEntradas';
 import SeccionEmail from '../components/SeccionEmail';
 import ColaboracionesAutomaticas from '../components/ColaboracionesAutomaticas';
 import BuscadorDeVentas from '../components/BuscadorDeVentas';
+import EventosPasados from '../components/EventosPasados';
 import PanelMetricas from '../components/PanelMetricas';
 import PanelClientes from '../components/PanelClientes';
 import PanelVentasProductos from '../components/PanelVentasProductos';
@@ -1315,7 +1316,7 @@ function PageEditor() {
         {seccion === 'ventas' && subVentas === 'entradas' && (
           <div className="bg-white border border-borde rounded-2xl p-6 sm:p-8 mb-8">
             <h2 className="text-2xl font-bold mb-6 tracking-tight">Ventas de entradas</h2>
-            <BuscadorDeVentas pageId={id} apiUrl={apiUrl} token={token} />
+            <BuscadorDeVentas pageId={id} apiUrl={apiUrl} token={token} estadoInicial={searchParams.get('estado')} />
           </div>
         )}
 
@@ -1581,17 +1582,8 @@ function PageEditor() {
                         <p className="text-tinta-media text-sm">No hay links en este grupo</p>
                       ) : (
                         <div className="space-y-2">
-                          {(group.type === 'eventos'
-                            ? [
-                                ...group.links.map(l => ({ ...l, _isCollaboration: false })),
-                                ...(group.collaborated_events || []).map(e => ({ ...e, _isCollaboration: true }))
-                              ].sort((a, b) => {
-                                const dateA = new Date((a.event_date || '9999-12-31') + ' ' + (a.event_time || '00:00'));
-                                const dateB = new Date((b.event_date || '9999-12-31') + ' ' + (b.event_time || '00:00'));
-                                return dateA - dateB;
-                              })
-                            : group.links
-                          )?.map((link, linkIndex) => (
+                          {(() => {
+                          const fila = (link, linkIndex) => (
                             link._isCollaboration ? (
                             <div key={`collab-${link.collaboration_id}`} className="flex items-center gap-4 p-3 bg-papel-hueso rounded-lg border border-amber-200">
                               {link.image_url && (
@@ -1750,6 +1742,15 @@ function PageEditor() {
                                   >
                                     Editar
                                   </Link>
+                                  {group.type === 'eventos' && (
+                                    <Link
+                                      to={`/page/${id}/item/${link.id}?tab=ventas`}
+                                      className="text-verde-oscuro hover:bg-verde-claro px-3 py-1 rounded transition text-sm"
+                                      aria-label={`Ventas de ${link.text}`}
+                                    >
+                                      Ventas
+                                    </Link>
+                                  )}
                                   <button
                                     onClick={() => deleteLink(link.id)}
                                     className="text-red-600 hover:bg-red-50 px-3 py-1 rounded transition text-sm"
@@ -1761,7 +1762,34 @@ function PageEditor() {
                               </div>
                             </div>
                             )
-                          ))}
+                          );
+
+                          if (group.type !== 'eventos') return group.links?.map(fila);
+
+                          // Los vigentes, del más cercano al más lejano; los
+                          // vencidos aparte, plegados y del más reciente al
+                          // más viejo: con cientos de shows pasados arriba, el
+                          // de esta semana quedaba al fondo de la lista.
+                          const todos = [
+                            ...group.links.map(l => ({ ...l, _isCollaboration: false })),
+                            ...(group.collaborated_events || []).map(e => ({ ...e, _isCollaboration: true }))
+                          ].sort((a, b) => {
+                            const dateA = new Date((a.event_date || '9999-12-31') + ' ' + (a.event_time || '00:00'));
+                            const dateB = new Date((b.event_date || '9999-12-31') + ' ' + (b.event_time || '00:00'));
+                            return dateA - dateB;
+                          });
+                          const proximos = todos.filter(l => l.event_due != '1');
+                          const pasados = todos.filter(l => l.event_due == '1').reverse();
+
+                          return (
+                            <>
+                              {proximos.map(fila)}
+                              {pasados.length > 0 && (
+                                <EventosPasados pasados={pasados} fila={fila} pageId={id} />
+                              )}
+                            </>
+                          );
+                          })()}
                         </div>
                       )}
                     </div>

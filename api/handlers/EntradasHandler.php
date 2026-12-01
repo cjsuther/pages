@@ -359,14 +359,38 @@ class EntradasHandler
             $estado = Entradas::ESTADO_POR_DEFECTO;
         }
 
+        // Paginado: una página con cientos de shows vendidos no se manda
+        // entera, y con un tope fijo los más viejos quedaban afuera sin aviso.
+        $porPagina = (int) $req->param('por_pagina', Entradas::EVENTOS_POR_PAGINA);
+        $porPagina = max(1, min(Entradas::MAX_EVENTOS_POR_PAGINA, $porPagina));
+        $pagina = max(1, (int) $req->param('pagina', 1));
+
+        $filtros = [
+            'texto'      => (string) $req->param('q', ''),
+            'desde'      => (string) $req->param('desde', ''),
+            'hasta'      => (string) $req->param('hasta', ''),
+            'estado'     => $estado,
+            'con_ventas' => in_array((string) $req->param('con_ventas', ''), ['1', 'true', 'si'], true),
+        ];
+
+        $offset = ($pagina - 1) * $porPagina;
+        $eventos = Entradas::eventosConEntradas($db, $pageId, $filtros + [
+            'limite' => $porPagina,
+            'offset' => $offset,
+        ]);
+
+        // Si la primera tanda no se llenó, ya se sabe el total sin contar.
+        $total = ($pagina === 1 && count($eventos) < $porPagina)
+            ? count($eventos)
+            : Entradas::contarEventosConEntradas($db, $pageId, $filtros);
+
         return Response::ok([
-            'estado' => $estado,
-            'eventos' => Entradas::eventosConEntradas($db, $pageId, [
-                'texto'  => $req->param('q', ''),
-                'desde'  => $req->param('desde', ''),
-                'hasta'  => $req->param('hasta', ''),
-                'estado' => $estado,
-            ]),
+            'estado'     => $estado,
+            'eventos'    => $eventos,
+            'pagina'     => $pagina,
+            'por_pagina' => $porPagina,
+            'total'      => $total,
+            'hay_mas'    => $offset + count($eventos) < $total,
         ]);
     }
 
