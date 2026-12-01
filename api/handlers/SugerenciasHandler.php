@@ -37,6 +37,6 @@ class SugerenciasHandler
             return Response::notFound($tipo === 'evento' ? 'Evento no encontrado' : 'Producto no encontrado');
         }
 
-        return Response::ok(['sugerencias' => $sugerencias]);
+        return Response::ok(DatosPersonales::quitar(['sugerencias' => $sugerencias]));
     }
 }

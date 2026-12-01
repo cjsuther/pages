@@ -580,7 +580,7 @@ class PublicHandlerTest extends HandlerTestCase
     {
         PublicHandler::recentPages($this->db, $this->get());
 
-        $sql = $this->db->callsFor('FROM pages p JOIN users u')[0]['sql'];
+        $sql = $this->db->callsFor('as follower_count FROM pages p ORDER BY')[0]['sql'];
 
         $this->assertStringContainsString('LIMIT 12', $sql);
         $this->assertStringContainsString('ORDER BY p.created_at DESC', $sql);
@@ -588,7 +588,7 @@ class PublicHandlerTest extends HandlerTestCase
 
     public function testRecentPagesIncluyeElContadorDeSeguidores()
     {
-        $this->db->onSelect('FROM pages p JOIN users u', [
+        $this->db->onSelect('as follower_count FROM pages p ORDER BY', [
             ['id' => 1, 'title' => 'Una', 'follower_count' => '3'],
         ]);
 
@@ -600,7 +600,7 @@ class PublicHandlerTest extends HandlerTestCase
 
     public function testRecentPagesDevuelve500SiLaBaseFalla()
     {
-        $this->db->failOn('FROM pages p JOIN users u', 'timeout');
+        $this->db->failOn('as follower_count FROM pages p ORDER BY', 'timeout');
 
         $this->assertError(500, PublicHandler::recentPages($this->db, $this->get()), 'Server error: timeout');
     }

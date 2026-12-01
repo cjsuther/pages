@@ -4,7 +4,8 @@
  * Endpoints públicos (sin sesión): la página pública, eventos, buscador,
  * listados recientes y seguidores.
  *
- * Extraído de api/public/*.php sin cambios de comportamiento.
+ * Extraído de api/public/*.php. Ninguna respuesta lleva datos personales de
+ * quien organiza o sigue una página: pasan todas por publica().
  */
 class PublicHandler
 {
@@ -104,7 +105,7 @@ class PublicHandler
             $fila = $stmt->fetch();
             $page['follower_count'] = (int) (isset($fila['count']) ? $fila['count'] : 0);
 
-            return Response::ok(['page' => $page]);
+            return self::publica(['page' => $page]);
 
         } catch (Exception $e) {
             return Response::serverError($e->getMessage());
@@ -322,7 +323,7 @@ class PublicHandler
             return Response::notFound('Evento no encontrado');
         }
 
-        return Response::ok(['event' => self::completarEvento($db, $event)]);
+        return self::publica(['event' => self::completarEvento($db, $event)]);
     }
 
     // --------------------------------------------------------------- producto
@@ -379,7 +380,7 @@ class PublicHandler
             $producto[$campo] = isset($fila[$campo]) ? $fila[$campo] : null;
         }
 
-        return Response::ok(['producto' => $producto]);
+        return self::publica(['producto' => $producto]);
     }
 
     // ----------------------------------------------------------------- events
@@ -402,13 +403,10 @@ class PublicHandler
             l.event_address as location,
             ' . PrecioDeReferencia::COLUMNA . ',
             p.url_slug as slug,
-            p.title as page_title,
-            u.name as owner_name,
-            u.email as owner_email
+            p.title as page_title
           FROM links l
           JOIN link_groups lg ON l.group_id = lg.id
           JOIN pages p ON lg.page_id = p.id
-          JOIN users u ON p.user_id = u.id
           ' . PrecioDeReferencia::JOIN . '
           WHERE lg.type = "eventos"
           AND l.event_date IS NOT NULL
@@ -417,7 +415,7 @@ class PublicHandler
         ');
         $stmt->execute([$start, $end]);
 
-        return Response::ok(['events' => PrecioDeReferencia::completar($stmt->fetchAll())]);
+        return self::publica(['events' => PrecioDeReferencia::completar($stmt->fetchAll())]);
     }
 
     /**
@@ -452,9 +450,11 @@ class PublicHandler
             return Response::notFound('Página no encontrada');
         }
 
+        // Quién sigue a una página se ve por su página pública, si tiene;
+        // si no, sólo que alguien la sigue. El mail de cada seguidor salía
+        // acá para cualquiera que tuviera el id de la página.
         $stmt = $db->prepare('
             SELECT
-                u.email,
                 (SELECT title FROM pages WHERE user_id = u.id ORDER BY id ASC LIMIT 1) as page_title,
                 (SELECT url_slug FROM pages WHERE user_id = u.id ORDER BY id ASC LIMIT 1) as page_slug,
                 pf.created_at as followed_at
@@ -465,7 +465,7 @@ class PublicHandler
         ');
         $stmt->execute([$pageId]);
 
-        return Response::ok(['followers' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
+        return self::publica(['followers' => $stmt->fetchAll(PDO::FETCH_ASSOC)]);
     }
 
     // ---------------------------------------------------------- recent-pages
@@ -478,16 +478,15 @@ class PublicHandler
 
         try {
             $stmt = $db->prepare('
-                SELECT p.*, u.name as owner_name, u.email as owner_email,
+                SELECT p.*,
                        (SELECT COUNT(*) FROM page_followers pf WHERE pf.page_id = p.id) as follower_count
                 FROM pages p
-                JOIN users u ON p.user_id = u.id
                 ORDER BY p.created_at DESC
                 LIMIT ' . self::LIMITE_PAGINAS_RECIENTES . '
             ');
             $stmt->execute();
 
-            return Response::ok(['pages' => $stmt->fetchAll()]);
+            return self::publica(['pages' => $stmt->fetchAll()]);
 
         } catch (Exception $e) {
             return Response::serverError($e->getMessage());
@@ -520,12 +519,11 @@ class PublicHandler
         try {
             $stmt = $db->prepare("
                 SELECT l.*, lg.page_id, p.url_slug as page_slug, p.title as page_title,
-                       p.profile_image as page_image, u.name as owner_name, u.email as owner_email,
+                       p.profile_image as page_image,
                        " . PrecioDeReferencia::COLUMNA . ", " . PrecioDeReferencia::VENDE . "
                 FROM links l
                 JOIN link_groups lg ON l.group_id = lg.id
                 JOIN pages p ON lg.page_id = p.id
-                JOIN users u ON p.user_id = u.id
                 " . PrecioDeReferencia::JOIN . "
                 WHERE lg.type = 'eventos'
                   AND l.event_date IS NOT NULL
@@ -540,7 +538,7 @@ class PublicHandler
             // por la ficha del evento.
             $eventos = Entradas::enListado($db, PrecioDeReferencia::completar($stmt->fetchAll()));
 
-            return Response::ok(['events' => $eventos]);
+            return self::publica(['events' => $eventos]);
 
         } catch (Exception $e) {
             return Response::serverError($e->getMessage());
@@ -603,11 +601,21 @@ class PublicHandler
                 $results[] = $event;
             }
 
-            return Response::ok(['results' => $results]);
+            return self::publica(['results' => $results]);
 
         } catch (Exception $e) {
             return Response::serverError($e->getMessage());
         }
+    }
+
+    /**
+     * Un 200 de endpoint público: sin mails, teléfonos ni ids de usuarios,
+     * aunque una consulta con p.* o SELECT * los haya traído
+     * (DatosPersonales).
+     */
+    private static function publica(array $cuerpo)
+    {
+        return Response::ok(DatosPersonales::quitar($cuerpo));
     }
 
     // ----------------------------------------------------------------- costos
