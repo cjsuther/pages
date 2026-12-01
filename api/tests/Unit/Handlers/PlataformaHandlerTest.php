@@ -289,7 +289,7 @@ class PlataformaHandlerTest extends HandlerTestCase
         $this->db->onSelect("FROM ticket_orders o WHERE o.estado = 'pagada' AND o.total > 0 AND o.pagada_en IS NOT NULL", [
             $fila(['mes' => '2026-09']),
         ]);
-        $this->db->onSelect('FROM ticket_orders o INNER JOIN links', [
+        $this->db->onSelect('FROM ticket_orders o LEFT JOIN links', [
             $fila(['id' => 1, 'title' => 'La Sala', 'url_slug' => 'la-sala']),
         ]);
         $this->db->onSelect(self::DIGITALES, [$fila([])]);
@@ -337,11 +337,29 @@ class PlataformaHandlerTest extends HandlerTestCase
         $this->assertStringContainsString('COALESCE(lg.page_id, dp.page_id)', $sql);
     }
 
+    /**
+     * Una entrada de un evento borrado tiene link_id null: su página y su
+     * nombre salen del registro. Con INNER JOIN a links esas ventas sumaban en
+     * el total y faltaban en el detalle por página y en la lista a revisar.
+     */
+    public function testLasEntradasDeEventosBorradosSeBuscanPorSuRegistro()
+    {
+        $this->esLaPlataforma();
+        $this->hayVentas();
+
+        PlataformaHandler::comisiones($this->db, $this->get([], $this->user(9)));
+
+        $sql = $this->db->callsFor('FROM ticket_orders o LEFT JOIN links')[0]['sql'];
+        $this->assertStringContainsString('LEFT JOIN event_records r ON r.id = o.record_id', $sql);
+        $this->assertStringContainsString('COALESCE(lg.page_id, r.page_id)', $sql);
+        $this->assertStringNotContainsString('INNER JOIN links', $sql);
+    }
+
     public function testLaListaARevisarDiceSiEsEntradaProductoOFisico()
     {
         $this->esLaPlataforma();
         $this->hayVentas();
-        $this->db->onSelect('FROM ticket_orders o INNER JOIN links l ON l.id = o.link_id INNER JOIN link_groups lg ON lg.id = l.group_id INNER JOIN pages p ON p.id = lg.page_id WHERE', []);
+        $this->db->onSelect('FROM ticket_orders o LEFT JOIN links l ON l.id = o.link_id LEFT JOIN link_groups lg ON lg.id = l.group_id LEFT JOIN event_records r ON r.id = o.record_id INNER JOIN pages p ON p.id = COALESCE(lg.page_id, r.page_id) WHERE', []);
         $this->db->onSelect('o.mp_comision_cobrada <', [[
             'codigo' => 'AAA', 'pagada_en' => '2026-09-01 10:00:00', 'total' => '1000.00', 'pedida' => '15.00',
             'cobrada' => '0.00', 'evento' => 'Show', 'pagina' => 'La Sala', 'url_slug' => 'la-sala',

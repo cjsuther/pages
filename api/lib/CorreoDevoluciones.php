@@ -24,7 +24,7 @@ class CorreoDevoluciones
         $stmt = $db->prepare('SELECT codigo FROM ticket_orders WHERE id = ?');
         $stmt->execute([(int) $devolucion['order_id']]);
         $codigo = $stmt->fetchColumn();
-        $orden = $codigo === false ? null : Entradas::orden($db, $codigo);
+        $orden = $codigo === false ? null : Entradas::ordenVivaOEliminada($db, $codigo);
 
         if ($orden === null) {
             return ['enviado' => false, 'motivo' => 'orden inexistente'];

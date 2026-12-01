@@ -104,6 +104,51 @@ class DevolucionesHandlerTest extends HandlerTestCase
         $this->noHuboIntento();
     }
 
+    /** Una compra cuyo evento se borró: orden() no la encuentra, el registro sí. */
+    private function hayOrdenDeEventoBorrado()
+    {
+        $this->db->onSelect('LEFT JOIN event_records r ON r.id = o.record_id', [[
+            'id' => 1, 'codigo' => 'ABC123DEF456', 'link_id' => null, 'record_id' => 40, 'page_id' => 5,
+            'origen' => 'venta', 'nombre' => 'Ana Gómez', 'email' => 'ana@example.com', 'cantidad' => 2,
+            'ingresadas' => 0, 'total' => '10000.00', 'comision' => '100.00', 'mp_comision_cobrada' => '100.00',
+            'mp_neto' => '9368.81', 'moneda' => 'ARS', 'estado' => 'pagada', 'mp_payment_id' => '99',
+            'pagada_en' => date('Y-m-d H:i:s'), 'evento' => 'Noche Borrada', 'evento_eliminado' => 1,
+        ]]);
+    }
+
+    /**
+     * La plata sale de la cuenta de la organizadora: con el evento borrado,
+     * el permiso se pide por el registro y sólo con el rol de organizadora.
+     * Una colaboradora (o cualquier otra página) no llega a Mercado Pago.
+     */
+    public function testDeUnEventoBorradoSoloDevuelveLaOrganizadora()
+    {
+        Devoluciones::forzar(true);
+        $this->hayOrdenDeEventoBorrado();
+
+        $r = DevolucionesHandler::devolucion($this->db, $this->post(
+            ['codigo' => 'ABC123DEF456', 'modo' => 'completa', 'confirmacion' => 9368.81], $this->sesion()
+        ), $this->http);
+
+        $this->assertSame(403, $r->status);
+        $this->noHuboIntento();
+        $sql = $this->db->callsFor('FROM event_record_pages rp')[0]['sql'];
+        $this->assertStringContainsString("rp.rol = 'organizador'", $sql);
+        $this->assertSame([40, 7, 7], $this->db->paramsFor('FROM event_record_pages rp'));
+        $this->assertFalse($this->db->ran('FROM links l WHERE'), 'no se pregunta por un link que no existe');
+    }
+
+    public function testElDetalleDeUnaCompraDeUnEventoBorradoTampocoLoVeOtraPagina()
+    {
+        Devoluciones::forzar(true);
+        $this->hayOrdenDeEventoBorrado();
+
+        $r = DevolucionesHandler::devolucion($this->db, new Request('GET', [], ['codigo' => 'ABC123DEF456'], $this->sesion()), $this->http);
+
+        $this->assertSame(403, $r->status);
+        $this->noHuboIntento();
+    }
+
     public function testConLasDevolucionesApagadasLaPantallaNoAbre()
     {
         $this->hayOrden();

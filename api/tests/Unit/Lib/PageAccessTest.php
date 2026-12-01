@@ -168,6 +168,48 @@ class PageAccessTest extends TestCase
         $this->assertStringContainsString('JOIN pages p ON lg.page_id = p.id', $sql);
     }
 
+    // ------------------------------------------------------- canManageRecord
+
+    /**
+     * Un evento borrado ya no tiene link: quién lo ve sale de
+     * event_record_pages, la organizadora y las colaboradoras del momento.
+     */
+    public function testCanManageRecordMiraLasPaginasDelRegistro()
+    {
+        $this->db->onSelect('FROM event_record_pages rp', [['1' => 1]]);
+
+        $this->assertTrue(PageAccess::canManageRecord($this->db, 40, 5));
+        $this->assertSame([40, 5, 5], $this->db->paramsFor('FROM event_record_pages rp'));
+
+        $sql = $this->db->callsFor('FROM event_record_pages rp')[0]['sql'];
+        $this->assertStringContainsString('JOIN pages p ON p.id = rp.page_id', $sql);
+        $this->assertStringContainsString("pa.status = \"accepted\"", $sql);
+        $this->assertStringNotContainsString("rp.rol = 'organizador'", $sql, 'ver: también las colaboradoras');
+    }
+
+    public function testCanManageRecordEsFalseSiNoHayFila()
+    {
+        $this->assertFalse(PageAccess::canManageRecord($this->db, 40, 5));
+    }
+
+    /** Devolver plata es de quien cobró: sólo la organizadora. */
+    public function testCanManageRecordPuedeExigirLaOrganizadora()
+    {
+        PageAccess::canManageRecord($this->db, 40, 5, true);
+
+        $sql = $this->db->callsFor('FROM event_record_pages rp')[0]['sql'];
+        $this->assertStringContainsString("rp.rol = 'organizador'", $sql);
+    }
+
+    public function testParaLaPlataformaAlcanzaConQueElRegistroExista()
+    {
+        $this->esLaPlataforma();
+        $this->db->onSelect('FROM event_records WHERE id', [['1' => 1]]);
+
+        $this->assertTrue(PageAccess::canManageRecord($this->db, 40, 9, true));
+        $this->assertFalse($this->db->ran('FROM event_record_pages'));
+    }
+
     // ------------------------------------------------------------- transversal
 
     /**

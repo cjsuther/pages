@@ -342,6 +342,27 @@ class Entradas
         return $porOrden;
     }
 
+    /** @return array<int, array[]> Los tipos de cada orden de un registro, por id de orden. */
+    private static function itemsPorOrdenDelRegistro($db, $recordId)
+    {
+        $stmt = $db->prepare('
+            SELECT i.order_id, i.tipo, i.nombre, i.precio_unitario, i.personas, i.cantidad
+            FROM ticket_order_items i
+            INNER JOIN ticket_orders o ON o.id = i.order_id
+            WHERE o.record_id = ?
+            ORDER BY i.id
+        ');
+        $stmt->execute([(int) $recordId]);
+
+        $porOrden = [];
+
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $fila) {
+            $porOrden[(int) $fila['order_id']][] = self::item($fila);
+        }
+
+        return $porOrden;
+    }
+
     /**
      * Estado de venta de un evento, tal como lo ve el público.
      *
@@ -948,6 +969,68 @@ class Entradas
     }
 
     /**
+     * orden(), y si el evento de la compra se borró, ordenConRegistro().
+     *
+     * Para lo que tiene que seguir andando con el evento borrado: devolver la
+     * plata y avisarle a quien compró. Una compra de un evento vivo sale de
+     * orden(), igual que siempre.
+     */
+    public static function ordenVivaOEliminada($db, $codigo)
+    {
+        $orden = self::orden($db, $codigo);
+
+        if ($orden !== null) {
+            return $orden;
+        }
+
+        $orden = self::ordenConRegistro($db, $codigo);
+
+        return $orden !== null && $orden['evento_eliminado'] ? $orden : null;
+    }
+
+    /**
+     * Una orden por su código, también si su evento se borró.
+     *
+     * orden() la exige vivo, y está bien que así sea para vender, mandar la
+     * entrada o modificarla. Pero una compra de un evento borrado sigue
+     * siendo un pago en Mercado Pago que se puede tener que devolver: para
+     * eso el nombre, la fecha y la página salen del registro.
+     *
+     * Trae page_id (de quién es la cuenta que cobró) y evento_eliminado.
+     */
+    public static function ordenConRegistro($db, $codigo)
+    {
+        $stmt = $db->prepare('
+            SELECT o.*,
+                   COALESCE(l.text, r.titulo) AS evento,
+                   CASE WHEN l.id IS NULL THEN r.event_date ELSE l.event_date END AS event_date,
+                   CASE WHEN l.id IS NULL THEN r.event_time ELSE l.event_time END AS event_time,
+                   CASE WHEN l.id IS NULL THEN r.event_address ELSE l.event_address END AS event_address,
+                   l.image_url AS evento_imagen,
+                   p.id AS page_id, p.title AS pagina, p.url_slug, p.email_contacto, p.meta_pixel_id,
+                   (l.id IS NULL) AS evento_eliminado
+            FROM ticket_orders o
+            LEFT JOIN links l ON l.id = o.link_id
+            LEFT JOIN link_groups lg ON lg.id = l.group_id
+            LEFT JOIN event_records r ON r.id = o.record_id
+            INNER JOIN pages p ON p.id = COALESCE(lg.page_id, r.page_id)
+            WHERE o.codigo = ?
+        ');
+        $stmt->execute([$codigo]);
+        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($fila === false) {
+            return null;
+        }
+
+        $fila['evento_eliminado'] = !empty($fila['evento_eliminado']);
+        $fila['lugares'] = self::lugaresDeLaOrden($db, $fila['id']);
+        $fila['items'] = self::itemsDeLaOrden($db, $fila['id']);
+
+        return $fila;
+    }
+
+    /**
      * Ventas de un evento, para el dueño.
      *
      * Las reservas vencidas se muestran como tales aunque en la base sigan
@@ -956,6 +1039,45 @@ class Entradas
      */
     public static function ventasDelEvento($db, $linkId)
     {
+        return self::ventas($db, 'link_id', (int) $linkId);
+    }
+
+    /**
+     * Ventas de un evento borrado, por su registro (event_records).
+     *
+     * Las compras de un evento borrado quedan con link_id null y atadas al
+     * registro, y con ellas sus lugares y sus tipos. Los totales salen de la
+     * misma cuenta que las de un evento vivo: sin eso el listado y el detalle
+     * dirían cosas distintas según el evento exista o no. Lo único que falta
+     * es la configuración de entradas, que se borró con el evento.
+     */
+    public static function ventasDelRegistro($db, $recordId)
+    {
+        return self::ventas($db, 'record_id', (int) $recordId);
+    }
+
+    /**
+     * El registro de un evento: título, fecha y lugar como estaban la última
+     * vez que se guardaron, y link_id null si el evento se borró.
+     *
+     * @return array|null
+     */
+    public static function registro($db, $recordId)
+    {
+        $stmt = $db->prepare('
+            SELECT id, link_id, page_id, titulo, event_date, event_time, event_address
+            FROM event_records WHERE id = ?
+        ');
+        $stmt->execute([(int) $recordId]);
+        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        return $fila === false ? null : $fila;
+    }
+
+    /** @param string $columna link_id o record_id: nunca entrada del usuario */
+    private static function ventas($db, $columna, $id)
+    {
+        $porRegistro = $columna === 'record_id';
         $stmt = $db->prepare("
             SELECT id, codigo, origen, nombre, email, telefono, cantidad, ingresadas, ingreso_en,
                    precio_unitario, total, cargo_mercadopago, cargo_plataforma,
@@ -966,14 +1088,14 @@ class Entradas
                    devuelto, devuelta_en, devolucion_error, devolucion_error_en,
                    (estado = 'reservada' AND reserva_vence_en <= NOW()) AS vencida
             FROM ticket_orders
-            WHERE link_id = ?
+            WHERE " . ($porRegistro ? 'record_id' : 'link_id') . " = ?
             ORDER BY created_at DESC
         ");
-        $stmt->execute([(int) $linkId]);
+        $stmt->execute([$id]);
         $ordenes = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-        $lugaresPorOrden = self::lugaresPorOrden($db, $linkId);
-        $itemsPorOrden = self::itemsPorOrden($db, $linkId);
+        $lugaresPorOrden = $porRegistro ? self::lugaresPorOrdenDelRegistro($db, $id) : self::lugaresPorOrden($db, $id);
+        $itemsPorOrden = $porRegistro ? self::itemsPorOrdenDelRegistro($db, $id) : self::itemsPorOrden($db, $id);
         $conflictos = self::lugaresVendidosDosVeces($ordenes, $lugaresPorOrden);
         // Lo pagado de cada tipo. El nombre es el de la última compra: si el
         // tipo se renombró, se lee como se llama ahora.
@@ -1133,7 +1255,12 @@ class Entradas
         }
         unset($orden);
 
-        $porTipo = self::conLoVendidoSinTipo($db, $linkId, $porTipo, $sinTipo);
+        // Un evento borrado ya no tiene tipos configurados: lo vendido sin
+        // renglón por tipo queda fuera del desglose, como en un evento que
+        // vende a un solo precio.
+        if (!$porRegistro) {
+            $porTipo = self::conLoVendidoSinTipo($db, $id, $porTipo, $sinTipo);
+        }
 
         return [
             'ordenes' => $ordenes,
@@ -1209,40 +1336,26 @@ class Entradas
      *
      * @param array $filtros texto (nombre del evento), desde y hasta (fechas ISO)
      */
-    /** Estados del filtro de la lista de eventos con entradas. */
-    const ESTADOS_EVENTOS = ['vigentes', 'vencidos', 'todos'];
+    /**
+     * Estados del filtro de la lista de eventos con entradas.
+     *
+     * 'eliminados' son los eventos borrados que vendieron: el evento ya no
+     * existe, pero sus compras sí (ver migration_clientes.sql). 'todos' los
+     * incluye: si no, la suma de lo vendido de una página tendría agujeros.
+     * Próximos y pasados son sólo eventos vivos.
+     */
+    const ESTADOS_EVENTOS = ['vigentes', 'vencidos', 'eliminados', 'todos'];
     const ESTADO_POR_DEFECTO = 'vigentes';
 
     public static function eventosConEntradas($db, $pageId, array $filtros = [])
     {
-        list($where, $params, $estado) = self::filtrosDeEventos($pageId, $filtros);
+        list($sql, $params, $orden) = self::consultaDeEventos($pageId, $filtros);
 
         $limite = isset($filtros['limite']) ? (int) $filtros['limite'] : self::EVENTOS_POR_PAGINA;
         $limite = max(1, min(self::MAX_EVENTOS_POR_PAGINA, $limite));
         $offset = isset($filtros['offset']) ? max(0, (int) $filtros['offset']) : 0;
 
-        // Lo que viene se lee del más cercano al más lejano: el show de esta
-        // semana tiene que estar en la primera tanda. Lo que ya pasó (y la
-        // lista completa), del más reciente al más viejo. Los sin fecha van al
-        // final de los próximos, donde no tapan a los que sí tienen.
-        $orden = $estado === 'vigentes'
-            ? 'l.event_date IS NULL, l.event_date ASC, l.event_time ASC, l.id ASC'
-            : 'l.event_date DESC, l.event_time DESC, l.id DESC';
-
-        // Las ventas se resumen aparte y se pegan por link_id. Agrupar en la
-        // consulta de afuera obligaría a listar cada columna del evento en el
-        // GROUP BY o a depender de que el servidor no tenga ONLY_FULL_GROUP_BY,
-        // que es una condición del entorno y no algo que podamos garantizar.
-        $stmt = $db->prepare('
-            SELECT l.id, l.text, l.event_date, l.event_time, l.event_address,
-                   et.activo, et.capacidad, et.precio, et.moneda,
-                   COALESCE(v.ordenes, 0)    AS ordenes,
-                   COALESCE(v.vendidas, 0)   AS vendidas,
-                   COALESCE(v.reservadas, 0) AS reservadas,
-                   COALESCE(v.recaudado, 0)  AS recaudado,
-                   COALESCE(v.invitados, 0)  AS invitados
-            ' . self::desdeEventosConEntradas() . '
-            WHERE ' . implode(' AND ', $where) . '
+        $stmt = $db->prepare($sql . '
             ORDER BY ' . $orden . '
             LIMIT ' . $limite . ' OFFSET ' . $offset . '
         ');
@@ -1251,6 +1364,13 @@ class Entradas
         $eventos = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
         foreach ($eventos as $i => $evento) {
+            $eliminado = !empty($evento['eliminado']);
+
+            // Un evento borrado no tiene id de link: se lo nombra por su
+            // registro. Uno vivo, como siempre.
+            $eventos[$i]['id'] = $eliminado || !isset($evento['id']) ? null : (int) $evento['id'];
+            $eventos[$i]['record_id'] = $eliminado ? (int) $evento['record_id'] : null;
+            $eventos[$i]['eliminado'] = $eliminado;
             $eventos[$i]['activo'] = !empty($evento['activo']);
             $eventos[$i]['capacidad'] = (int) $evento['capacidad'];
             $eventos[$i]['ordenes'] = (int) $evento['ordenes'];
@@ -1269,35 +1389,67 @@ class Entradas
      */
     public static function contarEventosConEntradas($db, $pageId, array $filtros = [])
     {
-        list($where, $params) = self::filtrosDeEventos($pageId, $filtros);
+        list($sql, $params) = self::consultaDeEventos($pageId, $filtros);
 
-        $stmt = $db->prepare('
-            SELECT COUNT(*) AS total
-            ' . self::desdeEventosConEntradas() . '
-            WHERE ' . implode(' AND ', $where) . '
-        ');
+        $stmt = $db->prepare('SELECT COUNT(*) AS total FROM (' . $sql . ') contados');
         $stmt->execute($params);
 
         return (int) $stmt->fetchColumn();
     }
 
     /**
-     * El FROM del listado: los eventos de la página con su configuración de
-     * entradas y el resumen de sus ventas.
+     * La consulta del listado según el estado, sin ORDER BY ni LIMIT.
      *
-     * El resumen se calcula sólo sobre las órdenes de los eventos de esta
-     * página (usa idx_evento_estado): agrupar ticket_orders entero cada vez
-     * que alguien pide una tanda sería recorrer las ventas de todo el sitio.
-     * Lleva un ? para el page_id, que filtrosDeEventos pone primero.
+     * Próximos y pasados leen sólo los eventos vivos; eliminados, sólo los
+     * registros de los borrados; todos, las dos cosas juntas, ordenadas y
+     * paginadas como una sola lista.
+     *
+     * @return array [sql, params, orden]
      */
-    private static function desdeEventosConEntradas()
+    private static function consultaDeEventos($pageId, array $filtros)
+    {
+        $estado = isset($filtros['estado']) && in_array($filtros['estado'], self::ESTADOS_EVENTOS, true)
+            ? $filtros['estado']
+            : self::ESTADO_POR_DEFECTO;
+
+        if ($estado === 'eliminados') {
+            list($sql, $params) = self::eventosEliminados($pageId, $filtros);
+
+            return [$sql, $params, 'r.event_date DESC, r.event_time DESC, r.id DESC'];
+        }
+
+        list($vivos, $paramsVivos) = self::eventosVivos($pageId, $filtros, $estado);
+
+        if ($estado !== 'todos') {
+            // Lo que viene se lee del más cercano al más lejano: el show de
+            // esta semana tiene que estar en la primera tanda. Lo que ya pasó,
+            // del más reciente al más viejo. Los sin fecha van al final de los
+            // próximos, donde no tapan a los que sí tienen.
+            $orden = $estado === 'vigentes'
+                ? 'l.event_date IS NULL, l.event_date ASC, l.event_time ASC, l.id ASC'
+                : 'l.event_date DESC, l.event_time DESC, l.id DESC';
+
+            return [$vivos, $paramsVivos, $orden];
+        }
+
+        list($eliminados, $paramsEliminados) = self::eventosEliminados($pageId, $filtros);
+
+        // Del más reciente al más viejo, vivos y borrados mezclados por fecha.
+        // A igual fecha, el vivo primero.
+        return [
+            'SELECT * FROM (' . $vivos . ' UNION ALL ' . $eliminados . ') e',
+            array_merge($paramsVivos, $paramsEliminados),
+            'e.event_date DESC, e.event_time DESC, e.eliminado ASC, COALESCE(e.id, e.record_id) DESC',
+        ];
+    }
+
+    /**
+     * Cuánto vendió cada evento. Los mismos totales que el panel de un
+     * evento: pagadas suman, reservadas vencidas no.
+     */
+    private static function sumasDeVentas()
     {
         return '
-            FROM links l
-            JOIN link_groups lg ON l.group_id = lg.id
-            LEFT JOIN event_ticketing et ON et.link_id = l.id
-            LEFT JOIN (
-                SELECT o.link_id,
                        COUNT(*) AS ordenes,
                        SUM(CASE WHEN o.estado = \'pagada\' AND o.origen = \'venta\' THEN o.cantidad END) AS vendidas,
                        SUM(CASE WHEN o.estado = \'reservada\'
@@ -1307,22 +1459,50 @@ class Entradas
                        -- como en el panel de ventas.
                        SUM(CASE WHEN (o.estado = \'pagada\' OR (o.estado = \'cancelada\' AND o.devuelto > 0))
                                  AND o.origen = \'venta\' THEN o.total END) AS recaudado,
-                       SUM(CASE WHEN o.estado = \'pagada\' AND o.origen = \'invitacion\' THEN o.cantidad END) AS invitados
+                       SUM(CASE WHEN o.estado = \'pagada\' AND o.origen = \'invitacion\' THEN o.cantidad END) AS invitados';
+    }
+
+    /** Las columnas de los totales, iguales en las dos ramas del listado. */
+    const COLUMNAS_DE_TOTALES = '
+                   COALESCE(v.ordenes, 0)    AS ordenes,
+                   COALESCE(v.vendidas, 0)   AS vendidas,
+                   COALESCE(v.reservadas, 0) AS reservadas,
+                   COALESCE(v.recaudado, 0)  AS recaudado,
+                   COALESCE(v.invitados, 0)  AS invitados';
+
+    /**
+     * Los eventos vivos de la página con su configuración de entradas y el
+     * resumen de sus ventas.
+     *
+     * Las ventas se resumen aparte y se pegan por link_id. Agrupar en la
+     * consulta de afuera obligaría a listar cada columna del evento en el
+     * GROUP BY o a depender de que el servidor no tenga ONLY_FULL_GROUP_BY,
+     * que es una condición del entorno y no algo que podamos garantizar.
+     *
+     * El resumen se calcula sólo sobre las órdenes de los eventos de esta
+     * página (usa idx_evento_estado): agrupar ticket_orders entero cada vez
+     * que alguien pide una tanda sería recorrer las ventas de todo el sitio.
+     *
+     * @return array [sql, params]
+     */
+    private static function eventosVivos($pageId, array $filtros, $estado)
+    {
+        $sql = '
+            SELECT l.id, NULL AS record_id, 0 AS eliminado,
+                   l.text, l.event_date, l.event_time, l.event_address,
+                   et.activo, et.capacidad, et.precio, et.moneda,' . self::COLUMNAS_DE_TOTALES . '
+            FROM links l
+            JOIN link_groups lg ON l.group_id = lg.id
+            LEFT JOIN event_ticketing et ON et.link_id = l.id
+            LEFT JOIN (
+                SELECT o.link_id,' . self::sumasDeVentas() . '
                 FROM ticket_orders o
                 JOIN links lo ON lo.id = o.link_id
                 JOIN link_groups lgo ON lgo.id = lo.group_id
                 WHERE lgo.page_id = ?
                 GROUP BY o.link_id
             ) v ON v.link_id = l.id';
-    }
 
-    /**
-     * Condiciones y parámetros del listado de eventos con entradas.
-     *
-     * @return array [where, params, estado]
-     */
-    private static function filtrosDeEventos($pageId, array $filtros)
-    {
         // Aparece si tiene entradas configuradas o si alguna vez tuvo una
         // compra: apagar las entradas de un show vendido no puede esconder lo
         // ya vendido.
@@ -1334,23 +1514,7 @@ class Entradas
         // El primero es el de la subconsulta de ventas, que va antes en el SQL.
         $params = [(int) $pageId, (int) $pageId];
 
-        $texto = isset($filtros['texto']) ? trim((string) $filtros['texto']) : '';
-
-        if ($texto !== '') {
-            $where[] = 'l.text LIKE ?';
-            // Escapamos los comodines: quien busca "100%" busca eso y no
-            // cualquier cosa que empiece con 100.
-            $params[] = '%' . addcslashes($texto, '%_\\') . '%';
-        }
-
-        foreach (['desde' => '>=', 'hasta' => '<='] as $clave => $comparador) {
-            $fecha = isset($filtros[$clave]) ? trim((string) $filtros[$clave]) : '';
-
-            if (self::esFechaIso($fecha)) {
-                $where[] = "l.event_date $comparador ?";
-                $params[] = $fecha;
-            }
-        }
+        self::filtrosComunes($filtros, 'l.text', 'l.event_date', $where, $params);
 
         // Vencido o no, según la fecha de Argentina (ver Fechas). Por defecto
         // se muestran los que todavía no pasaron: la lista se usa para mirar
@@ -1358,8 +1522,6 @@ class Entradas
         //
         // Un evento sin fecha no está vencido: no hay contra qué compararlo, y
         // esconderlo lo dejaría fuera de las dos listas.
-        $estado = isset($filtros['estado']) ? $filtros['estado'] : self::ESTADO_POR_DEFECTO;
-
         if ($estado === 'vigentes') {
             $where[] = '(l.event_date IS NULL OR l.event_date >= ?)';
             $params[] = Fechas::hoy();
@@ -1368,14 +1530,76 @@ class Entradas
             $params[] = Fechas::hoy();
         }
 
+        return [$sql . ' WHERE ' . implode(' AND ', $where), $params];
+    }
+
+    /**
+     * Los eventos borrados que vendieron, para una página.
+     *
+     * El evento ya no existe: título y fecha salen de su registro, y qué
+     * páginas lo ven sale de event_record_pages —la organizadora y las
+     * colaboradoras de cuando se borró—, el mismo criterio que Clientes.
+     *
+     * Sólo los que tuvieron alguna compra: un evento borrado sin compras no
+     * tiene nada que mostrar, y su configuración de entradas se fue con él.
+     *
+     * @return array [sql, params]
+     */
+    private static function eventosEliminados($pageId, array $filtros)
+    {
+        $sql = '
+            SELECT NULL AS id, r.id AS record_id, 1 AS eliminado,
+                   r.titulo AS text, r.event_date, r.event_time, r.event_address,
+                   0 AS activo, 0 AS capacidad, NULL AS precio, NULL AS moneda,' . self::COLUMNAS_DE_TOTALES . '
+            FROM event_records r
+            JOIN event_record_pages rp ON rp.record_id = r.id AND rp.page_id = ?
+            JOIN (
+                SELECT o.record_id,' . self::sumasDeVentas() . '
+                FROM ticket_orders o
+                JOIN event_records ro ON ro.id = o.record_id AND ro.link_id IS NULL
+                JOIN event_record_pages rpo ON rpo.record_id = ro.id AND rpo.page_id = ?
+                GROUP BY o.record_id
+            ) v ON v.record_id = r.id';
+
+        $where = ['r.link_id IS NULL'];
+        $params = [(int) $pageId, (int) $pageId];
+
+        self::filtrosComunes($filtros, 'r.titulo', 'r.event_date', $where, $params);
+
+        return [$sql . ' WHERE ' . implode(' AND ', $where), $params];
+    }
+
+    /**
+     * Texto, fechas y "sólo con ventas": iguales para vivos y borrados.
+     *
+     * @param string $titulo y $fecha columnas fijas del código, nunca entrada del usuario
+     */
+    private static function filtrosComunes(array $filtros, $titulo, $fecha, array &$where, array &$params)
+    {
+        $texto = isset($filtros['texto']) ? trim((string) $filtros['texto']) : '';
+
+        if ($texto !== '') {
+            $where[] = "$titulo LIKE ?";
+            // Escapamos los comodines: quien busca "100%" busca eso y no
+            // cualquier cosa que empiece con 100.
+            $params[] = '%' . addcslashes($texto, '%_\\') . '%';
+        }
+
+        foreach (['desde' => '>=', 'hasta' => '<='] as $clave => $comparador) {
+            $valor = isset($filtros[$clave]) ? trim((string) $filtros[$clave]) : '';
+
+            if (self::esFechaIso($valor)) {
+                $where[] = "$fecha $comparador ?";
+                $params[] = $valor;
+            }
+        }
+
         // Sólo los que vendieron algo: una entrada pagada o plata cobrada
         // (una compra devuelta entera ya no tiene entradas, pero se cobró y
         // hay que poder llegar a su devolución).
         if (!empty($filtros['con_ventas'])) {
             $where[] = '(COALESCE(v.vendidas, 0) > 0 OR COALESCE(v.recaudado, 0) > 0)';
         }
-
-        return [$where, $params, $estado];
     }
 
     /** Tope de planos para copiar: los de los shows más recientes alcanzan. */
@@ -1736,6 +1960,32 @@ class Entradas
     {
         $stmt = $db->prepare('SELECT order_id, lugar FROM ticket_order_lugares WHERE link_id = ? ORDER BY id');
         $stmt->execute([(int) $linkId]);
+
+        $porOrden = [];
+
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $fila) {
+            $porOrden[(int) $fila['order_id']][] = (string) $fila['lugar'];
+        }
+
+        return $porOrden;
+    }
+
+    /**
+     * Los lugares de las órdenes de un registro. Se buscan por la orden: al
+     * borrarse el evento, el link_id de cada lugar pasó a null.
+     *
+     * @return array<int, string[]>
+     */
+    private static function lugaresPorOrdenDelRegistro($db, $recordId)
+    {
+        $stmt = $db->prepare('
+            SELECT tol.order_id, tol.lugar
+            FROM ticket_order_lugares tol
+            INNER JOIN ticket_orders o ON o.id = tol.order_id
+            WHERE o.record_id = ?
+            ORDER BY tol.id
+        ');
+        $stmt->execute([(int) $recordId]);
 
         $porOrden = [];
 

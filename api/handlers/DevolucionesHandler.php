@@ -31,13 +31,23 @@ class DevolucionesHandler
             return Response::error(400, 'codigo requerido');
         }
 
-        $orden = Entradas::orden($db, $codigo);
+        // También la de un evento borrado: el pago sigue en Mercado Pago.
+        $orden = Entradas::ordenVivaOEliminada($db, $codigo);
 
         if ($orden === null) {
             return Response::error(404, 'No encontramos esa compra');
         }
 
-        if (!PageAccess::canManageLink($db, (int) $orden['link_id'], $req->userId())) {
+        $eliminado = !empty($orden['evento_eliminado']);
+
+        // Un evento borrado se identifica por su registro. Devuelve sólo la
+        // página que lo organizó (o la plataforma): la plata sale de su cuenta
+        // de Mercado Pago, no de la de una colaboradora.
+        $puede = $eliminado
+            ? PageAccess::canManageRecord($db, (int) $orden['record_id'], $req->userId(), true)
+            : PageAccess::canManageLink($db, (int) $orden['link_id'], $req->userId());
+
+        if (!$puede) {
             return Response::error(403, 'No podés devolver compras de este evento');
         }
 
@@ -73,7 +83,9 @@ class DevolucionesHandler
         }
 
         if (empty($r['simulada'])) {
-            $r['ventas'] = Entradas::ventasDelEvento($db, (int) $orden['link_id']);
+            $r['ventas'] = $eliminado
+                ? Entradas::ventasDelRegistro($db, (int) $orden['record_id'])
+                : Entradas::ventasDelEvento($db, (int) $orden['link_id']);
             $r['intentos'] = Devoluciones::intentos($db, (int) $orden['id']);
         }
 
