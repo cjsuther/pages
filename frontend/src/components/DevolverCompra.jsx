@@ -206,7 +206,9 @@ function DevolverCompra({ codigo, apiUrl, token, onCerrar, onDevuelta }) {
                 />
                 Toda la compra (se anula y el QR deja de servir)
               </label>
-              {orden.cantidad > 1 && (
+              {/* Sin el evento (se borró) no hay tipos ni plano con qué
+                  elegir: sólo se devuelve la compra completa. */}
+              {orden.cantidad > 1 && !(datos.por_entrada && datos.por_entrada.forma === 'completa') && (
                 <label className="flex items-center gap-2 text-sm text-tinta">
                   <input
                     type="radio"

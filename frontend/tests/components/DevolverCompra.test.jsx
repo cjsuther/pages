@@ -218,6 +218,14 @@ describe('DevolverCompra', () => {
 
     expect(screen.queryByLabelText(/Algunas entradas/)).not.toBeInTheDocument();
   });
+
+  /** Sin el evento no hay tipos ni plano con qué elegir: sólo la compra completa. */
+  it('de un evento eliminado sólo ofrece devolver la compra completa', async () => {
+    await montar(datos({ orden: { ...ORDEN, evento: 'Noche Borrada' }, por_entrada: { forma: 'completa' } }));
+
+    expect(screen.getByLabelText(/Toda la compra/)).toBeChecked();
+    expect(screen.queryByLabelText(/Algunas entradas/)).not.toBeInTheDocument();
+  });
 });
 
 describe('fechaYHora', () => {

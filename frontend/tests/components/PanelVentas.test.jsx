@@ -633,4 +633,84 @@ describe('PanelVentas', () => {
       expect(screen.getByText('Cancelada')).toBeInTheDocument();
     });
   });
+
+  /**
+   * Un evento borrado: sus compras siguen y se ven en sólo lectura. Se pide
+   * por el registro, sin link; lo que depende del evento vivo no aparece.
+   */
+  describe('evento eliminado', () => {
+    const PAGA = { ...VENTA, total: '10000.00', mp_neto: '9368.81', devuelto: 0 };
+    const RESERVA = { ...VENTA, id: 2, codigo: 'RESERVA12345', estado: 'reservada' };
+
+    async function montarEliminado({ ordenes = [PAGA, RESERVA], puedeDevolver = true, devoluciones = true } = {}) {
+      global.fetch.mockReturnValueOnce(respuestaDe({
+        ordenes,
+        resumen: { vendidas: 2, reservadas: 0, recaudado: 10000, neto: 9368.81, devuelto: 0, comision_cobrada: 100, comision_mercadopago: 531.19 },
+        capacidad: 0,
+        devoluciones,
+        eliminado: true,
+        puede_devolver: puedeDevolver,
+        evento: { record_id: 40, titulo: 'Noche Borrada' },
+      }));
+
+      render(<PanelVentas recordId={40} apiUrl="https://api.test/api" token="tok" nombreEvento="Noche Borrada" />);
+      await waitFor(() => expect(screen.queryByText('Cargando ventas...')).not.toBeInTheDocument());
+    }
+
+    it('pide las ventas por el registro', async () => {
+      await montarEliminado();
+
+      expect(global.fetch.mock.calls[0][0]).toBe('https://api.test/api/entradas/ventas.php?record_id=40');
+    });
+
+    it('muestra las compras, los compradores y los totales', async () => {
+      await montarEliminado();
+
+      expect(screen.getAllByText('Ana Gómez').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('ana@example.com').length).toBeGreaterThan(0);
+      expect(screen.getByText('RECAUDADO')).toBeInTheDocument();
+      expect(screen.getByText('TE QUEDA')).toBeInTheDocument();
+    });
+
+    it('avisa que es de sólo lectura y por qué', async () => {
+      await montarEliminado();
+
+      const nota = screen.getByRole('note');
+      expect(nota).toHaveTextContent('Este evento fue eliminado');
+      expect(nota).toHaveTextContent('sólo lectura');
+      expect(nota).toHaveTextContent('Las devoluciones siguen funcionando');
+    });
+
+    it('no ofrece modificar ni cancelar compras', async () => {
+      await montarEliminado();
+
+      expect(screen.queryByRole('button', { name: 'Modificar' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
+    });
+
+    it('sí ofrece devolver una compra pagada', async () => {
+      await montarEliminado();
+
+      expect(screen.getAllByRole('button', { name: 'Devolver' })).toHaveLength(1);
+    });
+
+    it('a una página que sólo colaboró no le ofrece devolver', async () => {
+      await montarEliminado({ puedeDevolver: false });
+
+      expect(screen.queryByRole('button', { name: 'Devolver' })).not.toBeInTheDocument();
+      expect(screen.getByRole('note')).toHaveTextContent('la página que organizó el evento');
+    });
+
+    it('el Excel se pide por el registro', async () => {
+      await montarEliminado();
+      global.URL.createObjectURL = vi.fn(() => 'blob:x');
+      global.URL.revokeObjectURL = vi.fn();
+      global.fetch.mockReturnValueOnce(Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['x'])) }));
+
+      fireEvent.click(screen.getByRole('button', { name: /Exportar Excel/ }));
+
+      await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
+      expect(global.fetch.mock.calls[1][0]).toContain('ventas.php?record_id=40&formato=excel&evento=Noche%20Borrada');
+    });
+  });
 });
