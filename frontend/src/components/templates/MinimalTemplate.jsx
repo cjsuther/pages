@@ -148,7 +148,6 @@ function MinimalTemplate({ page }) {
                         </p>
                       )}
                       <PrecioEvento evento={link} enTarjeta className="mt-2" />
-                      <EventCollaborators event={link} currentPageId={page.id} color={page.primary_color || '#3b82f6'} />
                     </div>
                     <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-auto" />
                   </div>

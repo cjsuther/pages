@@ -153,7 +153,6 @@ function ModernTemplate({ page }) {
                             </p>
                           )}
                           <PrecioEvento evento={link} enTarjeta className="mt-2" />
-                          <EventCollaborators event={link} currentPageId={page.id} color={primaryColor} />
                         </div>
                         <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-auto pr-6" />
                       </div>

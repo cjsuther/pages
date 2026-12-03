@@ -699,6 +699,58 @@ describe.each(PLANTILLAS)('%s', (nombre, Plantilla) => {
       expect(screen.getByText('Colaborado')).toBeInTheDocument();
     });
 
+    // Los colaboradores ("Organiza:" y "Colabora:") son del detalle: en el
+    // listado de todos los eventos, la tarjeta no los muestra.
+    describe('colaboradores', () => {
+      const conColaboradores = () =>
+        conEventos(
+          [evento({
+            id: 1,
+            text: 'Propio',
+            collaborators: [{ page_id: 7, page_slug: 'socia', page_title: 'Página Socia', page_image: 'https://img/socia.jpg' }],
+          })],
+          [evento({
+            id: 2,
+            text: 'Colaborado',
+            is_collaborated: true,
+            source_page_slug: 'organizadora',
+            source_page_title: 'La Organizadora',
+            source_page_image: 'https://img/org.jpg',
+          })]
+        );
+
+      it('la tarjeta del listado no los muestra', () => {
+        renderConProviders(<Plantilla page={conColaboradores()} />);
+
+        expect(screen.getByText('Propio')).toBeInTheDocument();
+        expect(screen.getByText('Colaborado')).toBeInTheDocument();
+        expect(screen.queryByText('Colabora:')).not.toBeInTheDocument();
+        expect(screen.queryByText('Organiza:')).not.toBeInTheDocument();
+        expect(screen.queryByText('Página Socia')).not.toBeInTheDocument();
+        expect(screen.queryByText('La Organizadora')).not.toBeInTheDocument();
+        expect(screen.queryByAltText('Página Socia')).not.toBeInTheDocument();
+        expect(screen.queryByAltText('La Organizadora')).not.toBeInTheDocument();
+      });
+
+      it('el detalle del evento propio muestra con quién colabora', () => {
+        renderConProviders(<Plantilla page={conColaboradores()} />);
+        fireEvent.click(screen.getByText('Propio'));
+
+        const detalle = within(screen.getByRole('heading', { level: 2, name: 'Propio' }).closest('.fixed'));
+        expect(detalle.getByText('Colabora:')).toBeInTheDocument();
+        expect(detalle.getByRole('link', { name: /Página Socia/ })).toHaveAttribute('href', '/socia');
+      });
+
+      it('el detalle del evento colaborado muestra quién organiza', () => {
+        renderConProviders(<Plantilla page={conColaboradores()} />);
+        fireEvent.click(screen.getByText('Colaborado'));
+
+        const detalle = within(screen.getByRole('heading', { level: 2, name: 'Colaborado' }).closest('.fixed'));
+        expect(detalle.getByText('Organiza:')).toBeInTheDocument();
+        expect(detalle.getByRole('link', { name: /La Organizadora/ })).toHaveAttribute('href', '/organizadora');
+      });
+    });
+
     it('no rompe si no hay eventos colaborados', () => {
       expect(() =>
         renderConProviders(
