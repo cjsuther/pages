@@ -39,6 +39,7 @@ class EndpointsPublicosSinDatosPersonalesTest extends IntegracionTestCase
     private $eventoId;
     private $productoId;
     private $showId;
+    private $otraSalaId;
 
     protected function setUp(): void
     {
@@ -75,7 +76,7 @@ class EndpointsPublicosSinDatosPersonalesTest extends IntegracionTestCase
 
         // Una persona que sigue la página con su propia página, y otra sin.
         $conPagina = $this->usuario('otra@privado.test', 'Otra Persona');
-        $this->pagina($conPagina, 'otra-sala', 'Otra Sala');
+        $this->otraSalaId = $this->pagina($conPagina, 'otra-sala', 'Otra Sala');
         $this->insertar('page_followers', ['user_id' => $conPagina, 'page_id' => $this->paginaId]);
         $sinPagina = $this->usuario(self::MAIL_SEGUIDOR, 'Seguidor Privado');
         $this->insertar('page_followers', ['user_id' => $sinPagina, 'page_id' => $this->paginaId]);
@@ -115,6 +116,35 @@ class EndpointsPublicosSinDatosPersonalesTest extends IntegracionTestCase
         $cuerpo = $this->sinDatos(PublicHandler::event($this->db, $this->get(['id' => (string) $this->eventoId])));
 
         $this->assertSame('Rock en La Sala', $cuerpo['event']['text']);
+    }
+
+    /**
+     * La página propia del evento muestra quién lo hace con quién: la
+     * colaboración aceptada sale con lo público de su página, la pendiente
+     * no sale, y ninguna trae el mail ni el id de quien la maneja.
+     */
+    public function testEventTraeLosColaboradoresAceptadosSinLosPendientes()
+    {
+        $this->insertar('event_collaborations', [
+            'link_id' => $this->eventoId, 'collaborator_page_id' => $this->otraSalaId,
+            'requester_page_id' => $this->paginaId, 'status' => 'accepted',
+        ]);
+        $pendiente = $this->pagina($this->usuario('pendiente@privado.test', 'Persona Pendiente'), 'sala-pendiente', 'Sala Pendiente');
+        $this->insertar('event_collaborations', [
+            'link_id' => $this->eventoId, 'collaborator_page_id' => $pendiente,
+            'requester_page_id' => $this->paginaId, 'status' => 'pending',
+        ]);
+
+        $res = PublicHandler::event($this->db, $this->get(['id' => (string) $this->eventoId]));
+        $cuerpo = $this->sinDatos($res);
+        $this->assertSinDatosPersonales($cuerpo, ['pendiente@privado.test', 'Persona Pendiente', 'Sala Pendiente']);
+
+        $this->assertSame([[
+            'page_id' => $this->otraSalaId,
+            'page_title' => 'Otra Sala',
+            'page_slug' => 'otra-sala',
+            'page_image' => null,
+        ]], $cuerpo['event']['collaborators']);
     }
 
     public function testProducto()
