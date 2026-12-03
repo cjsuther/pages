@@ -174,10 +174,8 @@ describe.each(PLANTILLAS)('%s — modales', (nombre, Plantilla) => {
         ],
       });
 
-      // Los colaboradores salen en la tarjeta y también dentro del modal:
-      // se comprueba puntualmente el modal, que es el último overlay abierto.
-      const overlays = document.querySelectorAll('.fixed.inset-0');
-      const modal = within(overlays[overlays.length - 1]);
+      // Los colaboradores salen sólo en el modal, no en la tarjeta.
+      const modal = enElDetalle();
 
       expect(modal.getByText('Colabora:')).toBeInTheDocument();
       expect(modal.getByRole('link', { name: 'Otra Página' })).toHaveAttribute('href', '/otra');

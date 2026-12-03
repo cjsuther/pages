@@ -169,7 +169,6 @@ function AfichesTemplate({ page }) {
                         <div className="text-center">
                           <PrecioEvento evento={link} enTarjeta className="mt-1" />
                         </div>
-                        <EventCollaborators event={link} currentPageId={page.id} color={primaryColor} />
                       </div>
                       <AccionDeEvento evento={link} color={colores.boton} pixelId={page.meta_pixel_id} className="mt-auto px-1 pb-1" />
                     </div>
