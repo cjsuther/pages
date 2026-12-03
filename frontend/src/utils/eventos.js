@@ -105,3 +105,23 @@ export function horaDe(evento) {
 
   return evento.event_time.slice(0, 5);
 }
+
+/**
+ * Duplica un evento con su configuración de entradas y devuelve la copia.
+ *
+ * La copia sale sin fecha: así no aparece en la página pública ni se avisa a
+ * los seguidores hasta que alguien la guarde con la fecha nueva.
+ */
+export async function duplicarEvento(apiUrl, token, linkId) {
+  const r = await fetch(`${apiUrl}/links/duplicar.php?id=${linkId}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  const cuerpo = await r.json().catch(() => ({}));
+
+  if (!r.ok || !cuerpo.link) {
+    throw new Error(cuerpo.error || 'No se pudo duplicar el evento');
+  }
+
+  return cuerpo.link;
+}

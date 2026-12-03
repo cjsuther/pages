@@ -459,6 +459,53 @@ class LinksHandler
         }
     }
 
+    // --------------------------------------------------------------- duplicar
+
+    const ERROR_NO_ES_EVENTO = 'Sólo se pueden duplicar eventos';
+
+    /**
+     * POST ?id=: copia un evento con su configuración de entradas (ver
+     * DuplicarEvento). Puede quien puede editar el original. La copia sale
+     * sin fecha, que es lo que la mantiene fuera de la página pública hasta
+     * que se guarde con la nueva.
+     */
+    public static function duplicar($db, Request $req)
+    {
+        if ($req->method !== 'POST') {
+            return Response::methodNotAllowed();
+        }
+
+        $linkId = (int) $req->param('id');
+
+        if (!$linkId) {
+            return Response::error(400, 'Link ID is required');
+        }
+
+        if (!$req->user) {
+            return Response::unauthorized();
+        }
+
+        try {
+            if (!PageAccess::canManageLink($db, $linkId, $req->userId())) {
+                return Response::notFound('Link not found');
+            }
+
+            $nuevoId = DuplicarEvento::duplicar($db, $linkId);
+
+            if ($nuevoId === null) {
+                return Response::error(400, self::ERROR_NO_ES_EVENTO);
+            }
+
+            $stmt = $db->prepare('SELECT * FROM links WHERE id = ?');
+            $stmt->execute([$nuevoId]);
+
+            return Response::created(['link' => $stmt->fetch()]);
+
+        } catch (Exception $e) {
+            return Response::serverError($e->getMessage());
+        }
+    }
+
     /** Un booleano que puede llegar como true, 1, "1" o "true". */
     private static function esVerdadero($valor)
     {

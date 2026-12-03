@@ -56,8 +56,9 @@ const pagina = (overrides = {}) => ({
 const conItem = (overrides = {}, tipo = 'links', idGrupo = 10) =>
   pagina({ groups: [grupo({ id: idGrupo, type: tipo, links: [link({ id: 100, ...overrides })] })] });
 
-function mockearApi({ page = conItem(), results = [], entradas = null, invitacion = { collaboration_id: 40 }, esPlataforma = false, invitados = null } = {}) {
+function mockearApi({ page = conItem(), results = [], entradas = null, invitacion = { collaboration_id: 40 }, esPlataforma = false, invitados = null, duplicar = { link: link() } } = {}) {
   return mockFetch({
+    'links/duplicar.php': duplicar,
     'pages/detail.php': { page, es_plataforma: esPlataforma },
     ...(invitados ? { 'entradas/invitados.php': invitados } : {}),
     'links/detail.php': { link: link() },
@@ -737,6 +738,62 @@ describe('ItemEditor', () => {
 
       expect(await screen.findByText('Invitada por Soporte')).toBeInTheDocument();
       expect(llamadaA(llamadas, 'entradas/invitados.php')).toBeTruthy();
+    });
+  });
+
+  // ====================================================== duplicar
+
+  describe('duplicar un evento', () => {
+    const datosDelEvento = { event_latitude: '-34.6', event_longitude: '-58.4', event_time: '21:00:00', precio_desde: '5000.00' };
+
+    /** El original (100) y la copia que devuelve la API (777), sin fecha. */
+    const conCopia = () => pagina({
+      groups: [grupo({ id: 10, type: 'eventos', links: [
+        link({ id: 100, text: 'Noche de Tango', event_date: '2026-10-01', ...datosDelEvento }),
+        link({ id: 777, text: 'Copia de Noche de Tango', event_date: null, ...datosDelEvento }),
+      ] })],
+    });
+
+    it('duplica y abre la copia lista para ponerle la fecha', async () => {
+      const { llamadas } = await render({
+        page: conCopia(),
+        duplicar: { status: 201, body: { link: { id: 777, text: 'Copia de Noche de Tango' } } },
+      });
+      expect(screen.queryByText(/no tiene fecha/)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Duplicar' }));
+
+      expect(await screen.findByDisplayValue('Copia de Noche de Tango')).toBeInTheDocument();
+      const llamada = llamadaA(llamadas, 'links/duplicar.php');
+      expect(llamada.url).toContain('links/duplicar.php?id=100');
+      expect(llamada.options.method).toBe('POST');
+      expect(screen.getByLabelText('Fecha')).toHaveValue('');
+      expect(screen.getByLabelText('Fecha')).toHaveFocus();
+      expect(screen.getByText(/Este evento no tiene fecha y no se muestra en tu página/)).toBeInTheDocument();
+    });
+
+    it('si la API no deja, avisa y sigue en el original', async () => {
+      await render({ page: conCopia(), duplicar: { status: 404, body: { error: 'Link not found' } } });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Duplicar' }));
+
+      await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Link not found'));
+      expect(screen.getByDisplayValue('Noche de Tango')).toBeInTheDocument();
+    });
+
+    it('lo que no es un evento no se duplica', async () => {
+      await render({ page: conItem({ text: 'Mi web' }) });
+
+      expect(screen.queryByRole('button', { name: 'Duplicar' })).not.toBeInTheDocument();
+    });
+
+    it('no se puede guardar la copia sin ponerle fecha', async () => {
+      const { llamadas } = await render({ page: conCopia() }, 777);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+      expect(screen.getByLabelText('Fecha')).toBeRequired();
+      expect(put(llamadas, 'links/detail.php')).toBeUndefined();
     });
   });
 });

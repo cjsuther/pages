@@ -15,6 +15,8 @@ import { analizarEmbed, EJEMPLOS_EMBED } from '../utils/embeds';
 import { MAX_BYTES, excesoImagenEvento } from '../utils/imagenes';
 import { destinoDeGrupo } from '../utils/recorte';
 import { useRecorte } from '../hooks/useRecorte';
+import { duplicarEvento } from '../utils/eventos';
+import { CalendarX, Copy } from 'lucide-react';
 import EditorCaracteristicas from '../components/EditorCaracteristicas';
 import EditorFormasDeEntrega from '../components/EditorFormasDeEntrega';
 import InterruptorActivo from '../components/InterruptorActivo';
@@ -347,6 +349,25 @@ function ItemEditor() {
     }
   };
 
+  const [duplicando, setDuplicando] = useState(false);
+
+  /**
+   * Copia el evento con su venta de entradas y abre la copia acá mismo, en
+   * los datos: sale sin fecha y es lo primero que hay que completar.
+   */
+  const duplicar = async () => {
+    setDuplicando(true);
+    try {
+      const copia = await duplicarEvento(apiUrl, token, item.id);
+      setTab('datos');
+      navigate(`/page/${id}/item/${copia.id}`);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setDuplicando(false);
+    }
+  };
+
   const searchPagesForCollaboration = async (query) => {
     if (!query.trim()) { setPageSearchResults([]); return; }
     setSearchingPages(true);
@@ -467,12 +488,26 @@ function ItemEditor() {
                 {page?.title} · {group.title}
               </p>
             </div>
-            <Link
-              to={volverA}
-              className="text-tinta-media hover:text-tinta transition font-medium shrink-0"
-            >
-              ← Volver al editor
-            </Link>
+            <div className="flex items-center gap-4 shrink-0">
+              {group.type === 'eventos' && (
+                <button
+                  type="button"
+                  onClick={duplicar}
+                  disabled={duplicando}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-borde-fuerte px-4 py-1.5 text-sm font-semibold text-tinta hover:bg-papel-hueso transition disabled:opacity-50"
+                  title="Hace una copia con las mismas entradas, para cambiarle la fecha"
+                >
+                  <Copy className="w-4 h-4" aria-hidden="true" />
+                  {duplicando ? 'Duplicando…' : 'Duplicar'}
+                </button>
+              )}
+              <Link
+                to={volverA}
+                className="text-tinta-media hover:text-tinta transition font-medium"
+              >
+                ← Volver al editor
+              </Link>
+            </div>
           </div>
         </div>
       </nav>
@@ -527,7 +562,9 @@ function ItemEditor() {
         )}
 
         {(tab === 'datos' || !pestanas) && (
-        <form onSubmit={guardar} className="space-y-6">
+        // La key rearma el formulario al pasar a otro item (al duplicar): así
+        // la fecha vacía de la copia toma el foco.
+        <form key={item.id} onSubmit={guardar} className="space-y-6">
           {group.type !== 'galeria' && (
             <>
               <div>
@@ -674,10 +711,18 @@ function ItemEditor() {
 
           {group.type === 'eventos' && (
             <>
+              {!item.event_date && (
+                <div role="status" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                  <CalendarX className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+                  <p>Este evento no tiene fecha y no se muestra en tu página. Poné la fecha y guardá para publicarlo.</p>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-semibold text-tinta mb-1.5">Fecha</label>
+                  <label htmlFor="fecha-del-evento" className="block text-sm font-semibold text-tinta mb-1.5">Fecha</label>
                   <input
+                    id="fecha-del-evento"
+                    autoFocus={!item.event_date}
                     type="date"
                     value={item.event_date || ''}
                     onChange={(e) => setItem({ ...item, event_date: e.target.value })}
