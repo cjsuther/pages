@@ -320,6 +320,43 @@ describe('EventDetail', () => {
   });
 
   // El precio que calcula la API (#32): "Gratis", "Desde $X" o nada.
+  describe('colaboradores', () => {
+    const colaboradora = { page_id: 9, page_title: 'La Socia', page_slug: 'la-socia', page_image: 'https://img/socia.png' };
+
+    it('muestra quién organiza y quiénes colaboran, con links a sus páginas', async () => {
+      mockFetch({ 'public/event.php': { event: evento({ collaborators: [colaboradora] }) } });
+
+      render();
+
+      await screen.findByText('Recital de Rock');
+      expect(screen.getByText('Organiza:')).toBeInTheDocument();
+      expect(screen.getByText('Colabora:')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'La Socia La Socia' })).toHaveAttribute('href', '/la-socia');
+      expect(screen.getByText('Organiza:').parentElement.querySelector('a')).toHaveAttribute('href', '/mi-pagina');
+      expect(screen.getByAltText('La Socia')).toHaveAttribute('src', 'https://img/socia.png');
+    });
+
+    it('no repite a la organizadora entre las que colaboran', async () => {
+      mockFetch({ 'public/event.php': { event: evento({ collaborators: [{ ...colaboradora, page_id: 5, page_title: 'Mi Página', page_slug: 'mi-pagina' }] }) } });
+
+      render();
+
+      await screen.findByText('Recital de Rock');
+      expect(screen.queryByText('Colabora:')).not.toBeInTheDocument();
+      expect(screen.queryByText('Organiza:')).not.toBeInTheDocument();
+    });
+
+    it('sin colaboraciones no muestra el bloque', async () => {
+      mockFetch({ 'public/event.php': { event: evento({ collaborators: [] }) } });
+
+      render();
+
+      await screen.findByText('Recital de Rock');
+      expect(screen.queryByText('Organiza:')).not.toBeInTheDocument();
+      expect(screen.queryByText('Colabora:')).not.toBeInTheDocument();
+    });
+  });
+
   describe('precio', () => {
     async function renderEvento(overrides = {}) {
       mockFetch({ 'public/event.php': { event: evento(overrides) } });

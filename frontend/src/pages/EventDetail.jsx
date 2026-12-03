@@ -4,6 +4,7 @@ import { Calendar, MapPin, ExternalLink, ArrowLeft } from 'lucide-react';
 import { AuthContext } from '../App';
 import BotonCompartir from '../components/BotonCompartir';
 import BotonEntradas, { vendeEntradas, LinkDelEvento } from '../components/BotonEntradas';
+import EventCollaborators from '../components/EventCollaborators';
 import FondoDeLaCaja from '../components/FondoDeLaCaja';
 import PrecioEvento from '../components/PrecioEvento';
 import RezonarBadge from '../components/RezonarBadge';
@@ -161,6 +162,11 @@ function EventDetail() {
           </Dato>
         )}
 
+        {/* Quién lo organiza y con quién, igual que en el detalle de la
+            agenda. Sólo si hay colaboraciones aceptadas: sin ellas, la
+            página de arriba ya dice de quién es. */}
+        <Colaboradores event={event} color={colores.acento} />
+
         {event.description && (
           <p
             className="mt-6 pt-6 border-t text-lg leading-relaxed opacity-80 whitespace-pre-line"
@@ -192,6 +198,33 @@ function EventDetail() {
 
         <Sugerencias tipo="evento" id={event.id} colores={colores} className="mt-8" />
       </div>
+    </div>
+  );
+}
+
+/**
+ * El mismo bloque "Organiza: / Colabora:" del detalle en la agenda. Acá el
+ * evento se ve desde la página que lo organiza, así que esa página es la que
+ * figura en "Organiza:" y no se repite entre las que colaboran.
+ */
+function Colaboradores({ event, color }) {
+  const colaboradoras = (event.collaborators || []).filter(c => c.page_id != event.page_id);
+
+  if (colaboradoras.length === 0) return null;
+
+  return (
+    <div className="mt-3">
+      <EventCollaborators
+        event={{
+          is_collaborated: true,
+          source_page_slug: event.page_slug,
+          source_page_title: event.page_title,
+          source_page_image: event.page_image,
+          collaborators: colaboradoras,
+        }}
+        currentPageId={event.page_id}
+        color={color}
+      />
     </div>
   );
 }
