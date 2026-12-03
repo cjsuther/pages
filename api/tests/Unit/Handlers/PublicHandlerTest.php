@@ -372,6 +372,22 @@ class PublicHandlerTest extends HandlerTestCase
         $this->assertSame('mi-pagina', $res->body['event']['page_slug']);
     }
 
+    /** La página del evento muestra quiénes lo hacen, como el detalle en la agenda. */
+    public function testEventTraeSusColaboradoresAceptados()
+    {
+        $this->db->onSelect('FROM links l JOIN link_groups lg', [['id' => 100, 'text' => 'Mi evento']]);
+        $this->db->onSelect('JOIN pages p ON ec.collaborator_page_id', [[
+            'page_id' => 7, 'page_title' => 'Colaboradora', 'page_slug' => 'colaboradora', 'page_image' => null,
+        ]]);
+
+        $res = PublicHandler::event($this->db, $this->get(['id' => '100']));
+
+        $this->assertSame('Colaboradora', $res->body['event']['collaborators'][0]['page_title']);
+        $llamada = $this->db->callsFor('JOIN pages p ON ec.collaborator_page_id')[0];
+        $this->assertSame([100], $llamada['params']);
+        $this->assertStringContainsString('ec.status = "accepted"', $llamada['sql']);
+    }
+
     public function testEventSoloDevuelveLinksDeGruposDeEventos()
     {
         PublicHandler::event($this->db, $this->get(['id' => '100']));
