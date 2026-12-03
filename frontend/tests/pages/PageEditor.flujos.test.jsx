@@ -58,8 +58,9 @@ const pagina = (overrides = {}) => ({
   ...overrides,
 });
 
-function mockearEditor({ page = pagina(), admins = [], pending = [], results = [], automaticas = [] } = {}) {
+function mockearEditor({ page = pagina(), admins = [], pending = [], results = [], automaticas = [], duplicar = { link: link() } } = {}) {
   return mockFetch({
+    'links/duplicar.php': duplicar,
     'collaborations/automaticas.php': { automaticas, message: 'ok' },
     'pages/detail.php': { page },
     'admins/index.php': { admins },
@@ -818,6 +819,71 @@ describe('PageEditor — flujos de edición', () => {
           .toHaveAttribute('href', '/page/5/item/1000?tab=ventas');
         expect(screen.getByRole('link', { name: 'Ver lo vendido en los pasados' }))
           .toHaveAttribute('href', '/page/5?s=ventas&v=entradas&estado=vencidos');
+      });
+    });
+
+    describe('duplicar un evento', () => {
+      /** Con la ruta del item, para ver que se abre el editor de la copia. */
+      async function renderConCopia(page, duplicar = { status: 201, body: { link: { id: 777, text: 'Copia de Pasado' } } }) {
+        const mock = mockearEditor({ page, duplicar });
+        renderConProviders(<PageEditor />, {
+          auth: autenticado(),
+          route: '/page/5',
+          path: '/page/:id',
+          rutasExtra: [{ path: '/page/:id/item/:linkId', element: <p>Editando el item</p> }],
+        });
+        await screen.findByRole('heading', { name: 'Mi Página' });
+        fireEvent.click(screen.getByRole('button', { name: /^Contenido/ }));
+        await screen.findByRole('heading', { name: 'Grupos de links' });
+        return mock;
+      }
+
+      it('un evento pasado se duplica y se abre el editor de la copia', async () => {
+        const { llamadas } = await renderConCopia(pagina({
+          groups: [grupo({ id: 20, type: 'eventos', links: [link({ id: 1000, text: 'Pasado', event_date: '2026-10-01', event_due: '1' })] })],
+        }));
+
+        fireEvent.click(screen.getByRole('button', { name: /Eventos pasados/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Duplicar Pasado' }));
+
+        expect(await screen.findByText('Editando el item')).toBeInTheDocument();
+        const llamada = llamadaA(llamadas, 'links/duplicar.php');
+        expect(llamada.url).toContain('links/duplicar.php?id=1000');
+        expect(llamada.options.method).toBe('POST');
+        expect(llamada.options.headers.Authorization).toBe('Bearer tok-123');
+      });
+
+      it('si no se puede, avisa y se queda en el editor', async () => {
+        await renderConCopia(pagina({
+          groups: [grupo({ id: 20, type: 'eventos', links: [link({ id: 50, text: 'Próximo', event_date: '2026-12-20', event_due: '0' })] })],
+        }), { status: 404, body: { error: 'Link not found' } });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Duplicar Próximo' }));
+
+        await waitFor(() => expect(window.alert).toHaveBeenCalledWith('Link not found'));
+        expect(screen.queryByText('Editando el item')).not.toBeInTheDocument();
+      });
+
+      it('sólo los eventos se duplican', async () => {
+        await render({
+          page: pagina({ groups: [grupo({ id: 10, type: 'links', links: [link({ id: 1, text: 'Web' })] })] }),
+        }, 'Contenido');
+
+        expect(screen.queryByRole('button', { name: /^Duplicar/ })).not.toBeInTheDocument();
+      });
+
+      it('un evento sin fecha avisa que no se muestra en la página', async () => {
+        await render({
+          page: pagina({
+            groups: [grupo({ id: 20, type: 'eventos', links: [
+              link({ id: 777, text: 'Copia de Pasado', event_date: null, event_due: null }),
+              link({ id: 50, text: 'Con fecha', event_date: '2026-12-20', event_due: '0' }),
+            ] })],
+          }),
+        }, 'Contenido');
+
+        expect(screen.getAllByText('Sin fecha: no se muestra en tu página')).toHaveLength(1);
+        expect(screen.getByText('Copia de Pasado')).toBeInTheDocument();
       });
     });
 

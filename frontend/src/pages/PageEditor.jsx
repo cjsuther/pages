@@ -25,7 +25,8 @@ import { destinoDeGrupo } from '../utils/recorte';
 import { useRecorte } from '../hooks/useRecorte';
 import MiniaturaPlantilla from '../components/MiniaturaPlantilla';
 import Navigation from '../components/Navigation';
-import { ChevronLeft, ExternalLink, EyeOff } from 'lucide-react';
+import { duplicarEvento } from '../utils/eventos';
+import { CalendarX, ChevronLeft, Copy, ExternalLink, EyeOff } from 'lucide-react';
 
 /**
  * Los colores que se manejan desde el administrador, y qué pinta cada uno.
@@ -755,6 +756,22 @@ function PageEditor() {
       fetchPage();
     } catch (err) {
       console.error('Error deleting link:', err);
+    } finally {
+      setGlobalLoading(false);
+    }
+  };
+
+  /**
+   * Copia el evento con su venta de entradas y abre el editor de la copia,
+   * que sale sin fecha: es lo primero que hay que completar.
+   */
+  const duplicar = async (linkId) => {
+    try {
+      setGlobalLoading(true);
+      const copia = await duplicarEvento(apiUrl, token, linkId);
+      navigate(`/page/${id}/item/${copia.id}`);
+    } catch (err) {
+      alert(err.message);
     } finally {
       setGlobalLoading(false);
     }
@@ -1685,6 +1702,12 @@ function PageEditor() {
                                 {link.event_due == '1' && (
                                   <p className="text-sm text-red-600 font-semibold mt-1">¡Evento vencido!</p>
                                 )}
+                                {group.type === 'eventos' && !link.event_date && (
+                                  <p className="text-xs text-amber-700 font-semibold mt-1 inline-flex items-center gap-1">
+                                    <CalendarX className="w-3.5 h-3.5" aria-hidden="true" />
+                                    Sin fecha: no se muestra en tu página
+                                  </p>
+                                )}
                                 {group.type === 'eventos' && link.collaborations && link.collaborations.length > 0 && (
                                   <div className="flex flex-wrap gap-1 mt-2">
                                     {link.collaborations.map(c => (
@@ -1750,6 +1773,18 @@ function PageEditor() {
                                     >
                                       Ventas
                                     </Link>
+                                  )}
+                                  {group.type === 'eventos' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => duplicar(link.id)}
+                                      className="text-verde-oscuro hover:bg-verde-claro px-3 py-1 rounded transition text-sm inline-flex items-center gap-1"
+                                      aria-label={`Duplicar ${link.text}`}
+                                      title="Hace una copia con las mismas entradas, para cambiarle la fecha"
+                                    >
+                                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                                      Duplicar
+                                    </button>
                                   )}
                                   <button
                                     onClick={() => deleteLink(link.id)}
