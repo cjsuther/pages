@@ -5,7 +5,7 @@
     "require": {
         "php": ">=7.4",
         "minishlink/web-push": "^10.1",
-        "phpmailer/phpmailer": "^6.9",
+        "phpmailer/phpmailer": "^7.4",
         "endroid/qr-code": "^5.0"
     },
     "require-dev": {
