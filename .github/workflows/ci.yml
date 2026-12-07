@@ -9,6 +9,7 @@ on:
 env:
   PHP_MIN_COVERAGE: 60      # subilo a medida que mejore
   FE_MIN_COVERAGE: 50
+  CURSOS_MIN_COVERAGE: 80
 
 jobs:
   api:
@@ -97,6 +98,49 @@ jobs:
           node -e "process.exit($PCT >= $FE_MIN_COVERAGE ? 0 : 1)"
       - run: npm run build
 
+  cursos:
+    name: Cursos
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cursos
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: cursos/package-lock.json
+      - run: npm ci
+      - name: Tests con cobertura
+        run: npm run test:coverage
+      - name: Verificar umbral de cobertura
+        run: |
+          PCT=$(node -p "require('./coverage/coverage-summary.json').total.lines.pct")
+          echo "Cobertura cursos: $PCT% (mínimo $CURSOS_MIN_COVERAGE%)"
+          node -e "process.exit($PCT >= $CURSOS_MIN_COVERAGE ? 0 : 1)"
+      # El build toma el logo y las tipografías de frontend/public y el tema de
+      # compartido/ (alias de Vite): si alguien los mueve, falla acá.
+      - run: npm run build
+      - name: El build trae lo que espera deploy.sh
+        run: |
+          test -f dist/index.html
+          grep -q '"servicio":"cursos"' dist/salud.json
+          ls dist/assets/*.js > /dev/null
+          if grep -q 'localhost:' dist/assets/*.js; then
+            echo "el bundle de cursos apunta a localhost"; exit 1
+          fi
+
+  deploy:
+    name: Deploy (rsync)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Que el rsync de la raíz de deploy.sh no pueda borrar public_html/cursos
+      # ni public_html/carcajada. Rsync local contra carpetas temporales.
+      - run: bash -n deploy.sh
+      - run: bash tests/deploy-rsync.sh
+
   security:
     name: Seguridad
     runs-on: ubuntu-latest
@@ -114,7 +158,7 @@ jobs:
             --config p/javascript \
             --config p/secrets \
             --config p/owasp-top-ten \
-            --exclude api/vendor --exclude frontend/node_modules \
+            --exclude api/vendor --exclude frontend/node_modules --exclude cursos/node_modules \
             --sarif --output semgrep.sarif --error
       - uses: github/codeql-action/upload-sarif@ce5e7eeac396d720fe2d802714996c8ce561e311 # v3.39.0
         if: always()
@@ -127,3 +171,4 @@ jobs:
       # Sólo las dependencias que llegan al bundle: las de desarrollo (vitest,
       # vite, tailwind) tienen avisos que piden subir de versión mayor.
       - run: cd frontend && npm ci && npm audit --omit=dev --audit-level=high
+      - run: cd cursos && npm ci && npm audit --omit=dev --audit-level=high

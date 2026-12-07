@@ -1,0 +1,59 @@
+# cursos.rezon.ar — se despliega junto al build de cursos/ en
+# public_html/cursos (deploy.sh). La API es la de rezon.ar/api.
+#
+# Este .htaccess está debajo del de public_html (el de rezon.ar): con
+# `RewriteEngine On` acá, las reglas de reescritura de arriba no se heredan.
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Todo lo que no sea un archivo real lo resuelve el SPA (el 404 también).
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+
+  DirectoryIndex index.html
+</IfModule>
+
+Options -Indexes
+
+<IfModule mod_headers.c>
+  # ------------------------------------------------------------ seguridad
+  #
+  # CSP estricta (docs/ANALISIS-CURSOS.md §1.3 C y §6.3). La app va a mostrar
+  # textos cargados por creadores: si alguno logra colar HTML, el navegador
+  # no ejecuta nada que no venga de este dominio.
+  #   script-src  sólo el bundle propio y la IFrame API de YouTube. Nada en
+  #               línea ni eval (el build no los necesita: assetsInlineLimit 0).
+  #   frame-src   sólo los reproductores de YouTube y Vimeo.
+  #   connect-src la API de rezon.ar.
+  #   img-src     portadas subidas a rezon.ar y miniaturas de YouTube y Vimeo.
+  # Al sumar el reproductor (fase 4), probar antes con
+  # Content-Security-Policy-Report-Only por si la IFrame API pide otro host.
+  Header always set Content-Security-Policy "default-src 'none'; script-src 'self' https://www.youtube.com; style-src 'self'; img-src 'self' data: https://rezon.ar https://i.ytimg.com https://i.vimeocdn.com; font-src 'self'; connect-src 'self' https://rezon.ar; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests"
+
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "DENY"
+  # Con el origen alcanza para que Vimeo reconozca cursos.rezon.ar como
+  # dominio permitido; el camino (que puede tener el curso) no sale.
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
+  Header always set Cross-Origin-Opener-Policy "same-origin"
+  Header always set Strict-Transport-Security "max-age=31536000"
+
+  # ---------------------------------------------------------------- caché
+  # El bundle lleva hash en el nombre: se puede cachear fuerte. El index no.
+  <FilesMatch "\.(js|css|woff2?|png|svg)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+
+  <FilesMatch "index\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+
+  # El chequeo de salud tiene que reflejar el último deploy.
+  <FilesMatch "salud\.json$">
+    Header set Cache-Control "no-store"
+  </FilesMatch>
+</IfModule>
