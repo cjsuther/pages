@@ -1,17 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { X, Loader2, Check, Truck, Handshake } from 'lucide-react';
+import { X, Loader2, Check, Truck, Handshake, LogIn } from 'lucide-react';
 import Campo from './CampoDeCompra';
 import DatosDeEntrega from './DatosDeEntrega';
 import PuntoDeRetiro from './PuntoDeRetiro';
 import SelectorDeCaracteristicas from './SelectorDeCaracteristicas';
 import {
   AVISO_COORDINAR, FORMAS_DE_ENTREGA, MAX_CANTIDAD, comprarProducto, costoDeEnvio, cuerpoDelPedido,
-  describirFormaDeEnvio, describirPrecio, entregaVacia, esFisico, esPago, formasDeEntrega, pesos,
+  describirFormaDeEnvio, describirPrecio, entregaVacia, esCurso, esFisico, esPago, formasDeEntrega, pesos,
   problemaDelPedido, totalDelPedido,
 } from '../utils/productos';
 import { esEmailValido, sugerenciaDeEmail } from '../utils/email';
 import { textoSobre } from '../utils/colores';
 import useBloqueoDeScroll from '../hooks/useBloqueoDeScroll';
+import { DESTINO } from '../pages/Login';
 
 /**
  * Formulario para pedir un producto: nombre, email y teléfono.
@@ -31,9 +32,14 @@ import useBloqueoDeScroll from '../hooks/useBloqueoDeScroll';
  * Si quien vende habilitó más de una forma de entrega (#53), quien compra
  * elige una. La dirección y los horarios se piden sólo con envío, y el envío
  * se cobra sólo ahí.
+ *
+ * Un curso se compra con la cuenta de Rezon.ar: sin sesión se ofrece entrar
+ * (y volver acá); con sesión no se pide el email, que sale de la cuenta.
  */
 function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial = {}, onCerrar }) {
   const fisico = esFisico(producto);
+  const curso = esCurso(producto);
+  const sesion = curso ? localStorage.getItem('token') : null;
   const formas = fisico ? formasDeEntrega(producto) : [];
 
   const [datos, setDatos] = useState({ nombre: '', email: '', telefono: '' });
@@ -87,8 +93,9 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
   const enviar = async (e) => {
     e.preventDefault();
 
-    // El link llega por mail: con el email mal escrito no llega nunca.
-    if (!esEmailValido(datos.email)) {
+    // El link llega por mail: con el email mal escrito no llega nunca. El
+    // de un curso sale de la cuenta.
+    if (!curso && !esEmailValido(datos.email)) {
       setAvisoEmail('Revisá el email: parece que le falta algo.');
       return;
     }
@@ -112,6 +119,7 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
         email: datos.email.trim(),
         telefono: datos.telefono.trim(),
         pedido: fisico ? cuerpoDelPedido({ producto, seleccion, cantidad, entrega, forma }) : undefined,
+        sesion,
       });
 
       if (respuesta.url) {
@@ -130,6 +138,7 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
   const colorDelBoton = { backgroundColor: color, color: textoSobre(color) };
 
   let textoDelBoton = pago ? 'IR A PAGAR' : 'PEDIR EL LINK';
+  if (curso && !pago) textoDelBoton = 'EMPEZAR EL CURSO';
   if (fisico && !pago) textoDelBoton = 'CONFIRMAR PEDIDO';
   if (enviando) textoDelBoton = 'PROCESANDO...';
 
@@ -154,7 +163,25 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
           <X className="w-5 h-5" />
         </button>
 
-        {pedido ? (
+        {curso && !sesion ? (
+          <EntrarParaComprar producto={producto} colorDelBoton={colorDelBoton} />
+        ) : curso && pedido ? (
+          <div className="text-center py-4" role="status">
+            <div
+              className="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-5"
+              style={colorDelBoton}
+            >
+              <Check className="w-7 h-7" />
+            </div>
+            <h3 id="comprar-producto-titulo" className="text-2xl font-bold mb-2">Ya tenés el curso</h3>
+            <p className="text-tinta-media mb-6">Entrá con tu cuenta de Rezon.ar cuando quieras.</p>
+            {pedido.curso_url && (
+              <a href={pedido.curso_url} className="inline-block px-6 py-3 font-bold" style={colorDelBoton}>
+                Entrar al curso
+              </a>
+            )}
+          </div>
+        ) : pedido ? (
           <div className="text-center py-4" role="status">
             <div
               className="w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-5"
@@ -191,7 +218,7 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
         ) : (
           <>
             <h3 id="comprar-producto-titulo" className="text-2xl font-bold mb-1">
-              {pago || fisico ? 'Comprar' : 'Descargar gratis'}
+              {curso ? (pago ? 'Comprar el curso' : 'Curso gratis') : pago || fisico ? 'Comprar' : 'Descargar gratis'}
             </h3>
             <p className="text-tinta-suave text-sm mb-6">
               {producto.text} · {describirPrecio(producto.precio)}
@@ -237,6 +264,7 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
                 required
               />
 
+              {!curso && (
               <div>
                 <Campo
                   id="producto-email"
@@ -275,6 +303,7 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
                   </p>
                 )}
               </div>
+              )}
 
               <Campo
                 id="producto-telefono"
@@ -363,7 +392,10 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
                 {fisico && (pago
                   ? 'Te vamos a llevar a Mercado Pago para completar el pago. Después te llega el detalle por mail.'
                   : 'Te llega el detalle del pedido por mail.')}
-                {!fisico && (pago
+                {curso && (pago
+                  ? 'Te vamos a llevar a Mercado Pago para completar el pago. Después entrás al curso con tu cuenta.'
+                  : 'Lo ves en cursos.rezon.ar con tu cuenta de Rezon.ar.')}
+                {!fisico && !curso && (pago
                   ? 'Te vamos a llevar a Mercado Pago para completar el pago. Después te llega el link por mail.'
                   : 'El link de descarga te llega por mail.')}
               </p>
@@ -371,6 +403,35 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Un curso es de una cuenta: sin sesión, primero hay que entrar. Se anota
+ * esta página para volver después del login (también si se entra con Google).
+ */
+function EntrarParaComprar({ producto, colorDelBoton }) {
+  const entrar = () => {
+    sessionStorage.setItem(DESTINO, window.location.pathname);
+    window.location.href = '/login';
+  };
+
+  return (
+    <div className="text-center py-4">
+      <h3 id="comprar-producto-titulo" className="text-2xl font-bold mb-2">Entrá para comprar el curso</h3>
+      <p className="text-tinta-media mb-6">
+        {producto.text} se ve con tu cuenta de Rezon.ar. Iniciá sesión o creá una cuenta y volvés acá.
+      </p>
+      <button
+        type="button"
+        onClick={entrar}
+        className="inline-flex items-center gap-2 px-6 py-3 font-bold"
+        style={colorDelBoton}
+      >
+        <LogIn className="w-4 h-4" aria-hidden="true" />
+        Iniciar sesión
+      </button>
     </div>
   );
 }

@@ -58,6 +58,24 @@ describe('EstadoCompra', () => {
     expect(url).not.toContain(TOKEN);
   });
 
+  describe('un curso', () => {
+    it('pagado lleva a cursos.rezon.ar y no ofrece descarga', async () => {
+      guardarTokenDeDescarga(CODIGO, TOKEN);
+
+      await montar({ ...ORDEN, tipo: 'curso', producto: 'Guitarra', curso_url: 'https://cursos.rezon.ar/c/guitarra' });
+
+      expect(screen.getByRole('link', { name: 'Entrar al curso' })).toHaveAttribute('href', 'https://cursos.rezon.ar/c/guitarra');
+      expect(screen.queryByRole('button', { name: /Descargar/i })).not.toBeInTheDocument();
+      expect(screen.queryByText(/link de descarga/)).not.toBeInTheDocument();
+    });
+
+    it('pendiente todavía no muestra la entrada', async () => {
+      await montar({ ...ORDEN, estado: 'pendiente', tipo: 'curso', curso_url: 'https://cursos.rezon.ar/c/guitarra' });
+
+      expect(screen.queryByRole('link', { name: 'Entrar al curso' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('pagada', () => {
     it('lo confirma y muestra el producto', async () => {
       await montar();

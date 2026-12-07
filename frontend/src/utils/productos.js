@@ -86,6 +86,7 @@ export { compartirLink } from './compartir';
  * - 400: algún dato no sirve; la API dice cuál.
  */
 export function mensajeDeErrorDeCompra(status, error, fisico = false) {
+  if (status === 401) return error || 'Para comprar tenés que iniciar sesión.';
   if (status === 409) return (fisico && error) || MENSAJE_NO_DISPONIBLE;
   if (status === 429) return error || 'Hiciste demasiados pedidos en poco tiempo. Probá de nuevo en una hora.';
   if (status === 400) return error || 'Revisá los datos: hay algo que no está bien.';
@@ -98,18 +99,24 @@ export function mensajeDeErrorDeCompra(status, error, fisico = false) {
  * El token se guarda antes de devolver, o sea antes de salir a Mercado Pago:
  * al volver a /compra/:codigo la pantalla lo busca para ofrecer la descarga.
  * Un producto gratis no trae token: el link llega por mail.
+ *
+ * Un curso se compra con la sesión de rezon.ar (`sesion`, el token de la
+ * cuenta): el acceso es de esa cuenta. Su "ya estaba" (409) trae el motivo.
  */
-export async function comprarProducto({ apiUrl, linkId, nombre, email, telefono, pedido }) {
+export async function comprarProducto({ apiUrl, linkId, nombre, email, telefono, pedido, sesion }) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (sesion) headers.Authorization = `Bearer ${sesion}`;
+
   const r = await fetch(`${apiUrl}/public/comprar-producto.php`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     // Un físico (#43) suma cantidad, opciones, envío y horarios.
     body: JSON.stringify({ link_id: linkId, nombre, email, telefono, ...(pedido || {}) }),
   });
   const data = await r.json().catch(() => ({}));
 
   if (!r.ok) {
-    const error = new Error(mensajeDeErrorDeCompra(r.status, data.error, Boolean(pedido)));
+    const error = new Error(mensajeDeErrorDeCompra(r.status, data.error, Boolean(pedido) || Boolean(sesion)));
     error.status = r.status;
     throw error;
   }
@@ -163,6 +170,9 @@ export function esOculto(valor) {
 
 /** Si un producto es físico: sin archivo, con envío, características y stock. */
 export const esFisico = (producto) => producto?.tipo === 'fisico';
+
+/** Un curso se ve en cursos.rezon.ar: no se descarga ni se manda. */
+export const esCurso = (producto) => producto?.tipo === 'curso';
 
 /** Los nombres que se sugieren para una característica. */
 export const SUGERENCIAS_DE_CARACTERISTICA = ['Talle', 'Color', 'Otra'];
