@@ -316,4 +316,35 @@ class McpHandlerTest extends HandlerTestCase
 
         $this->assertSame(401, $r->status);
     }
+
+    /**
+     * El cambio más importante del SSO de cursos: un token emitido para
+     * cursos.rezon.ar, aunque esté vigente, no administra eventos.
+     */
+    public function testUnTokenDeCursosNoSeAtiende()
+    {
+        $this->db->onSelect('FROM oauth_tokens t', [[
+            'id' => 4, 'user_id' => 7, 'expira_en' => date('Y-m-d H:i:s', time() + 3600),
+            'scope' => 'cursos', 'resource' => 'https://cursos.rezon.ar',
+            'email' => 'ana@example.com', 'name' => 'Ana',
+        ]]);
+
+        $r = $this->pedir(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'], 'token-de-cursos');
+
+        $this->assertSame(401, $r->status);
+    }
+
+    public function testUnTokenNuevoDelMcpSeAtiende()
+    {
+        $this->db->onSelect('FROM oauth_tokens t', [[
+            'id' => 4, 'user_id' => 7, 'expira_en' => date('Y-m-d H:i:s', time() + 3600),
+            'scope' => 'eventos', 'resource' => 'https://frontend.test/mcp',
+            'email' => 'ana@example.com', 'name' => 'Ana',
+        ]]);
+        $this->db->onWrite('UPDATE oauth_tokens SET ultimo_uso_en', 1);
+
+        $r = $this->pedir(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'ping'], 'token-del-mcp');
+
+        $this->assertSame(200, $r->status);
+    }
 }

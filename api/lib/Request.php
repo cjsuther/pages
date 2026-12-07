@@ -135,6 +135,28 @@ class Request
         return $token !== null && $token !== '';
     }
 
+    /**
+     * Quién llama a un endpoint de cursos.rezon.ar, o null.
+     *
+     * Sólo vale un token OAuth emitido para cursos: no el JWT de rezon.ar (lo
+     * que se lleve una XSS en cursos no puede administrar páginas ni tocar
+     * plata) ni un token del MCP. Ignora $this->user a propósito, que es el
+     * JWT; cómo se autentican rezon.ar y Carcajada no cambia.
+     *
+     * @return array|null Misma forma que la sesión de siempre (user_id,
+     *                    email, name), más 'scope' => 'cursos'.
+     */
+    public function usuarioDeCursos($db)
+    {
+        $token = $this->bearerToken();
+
+        if ($token === null || trim($token) === '') {
+            return null;
+        }
+
+        return OAuth::usuario($db, trim($token), OAuth::SCOPE_CURSOS);
+    }
+
     /** Valor del cuerpo JSON. */
     public function input($key, $default = null)
     {

@@ -27,6 +27,7 @@
 
   RewriteRule ^oauth/registrar/?$ /api/oauth/registrar.php [L]
   RewriteRule ^oauth/token/?$ /api/oauth/token.php [L]
+  RewriteRule ^oauth/revoke/?$ /api/oauth/revocar.php [L]
 
   # /oauth/authorize no se reescribe: es la pantalla donde la persona autoriza,
   # y la resuelve la aplicación como cualquier otra ruta.

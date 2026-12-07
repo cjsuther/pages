@@ -276,7 +276,9 @@
         "secreto_hash": "migration_oauth.sql",
         "nombre": "migration_oauth.sql",
         "redirect_uris": "migration_oauth.sql",
-        "created_at": "migration_oauth.sql"
+        "created_at": "migration_oauth.sql",
+        "de_la_casa": "migration_oauth_cursos.sql",
+        "scopes": "migration_oauth_cursos.sql"
     },
     "oauth_codes": {
         "id": "migration_oauth.sql",
@@ -286,6 +288,7 @@
         "redirect_uri": "migration_oauth.sql",
         "code_challenge": "migration_oauth.sql",
         "resource": "migration_oauth.sql",
+        "scope": "migration_oauth_cursos.sql",
         "expira_en": "migration_oauth.sql",
         "usado_en": "migration_oauth.sql",
         "created_at": "migration_oauth.sql"
@@ -297,6 +300,8 @@
         "client_id": "migration_oauth.sql",
         "user_id": "migration_oauth.sql",
         "resource": "migration_oauth.sql",
+        "scope": "migration_oauth_cursos.sql",
+        "familia": "migration_oauth_cursos.sql",
         "expira_en": "migration_oauth.sql",
         "revocado_en": "migration_oauth.sql",
         "ultimo_uso_en": "migration_oauth.sql",

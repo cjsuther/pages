@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router';
 import { AuthContext } from '../App';
 import { DESTINO } from './Login';
@@ -15,9 +15,13 @@ import { DESTINO } from './Login';
  * Los parámetros no se tocan ni se completan: se reenvían tal como llegaron.
  * Cualquier cosa que agregáramos acá sería una decisión tomada por el
  * navegador sobre un permiso que concede la persona.
+ *
+ * Las aplicaciones de la casa (cursos.rezon.ar) no preguntan: si hay sesión,
+ * se autoriza sola y vuelve; si no, se pide entrar y al volver sigue sola. Es
+ * el servidor el que dice si una aplicación es de la casa, nunca la URL.
  */
 function Autorizar() {
-  const { token, apiUrl } = useContext(AuthContext);
+  const { token, apiUrl, logout } = useContext(AuthContext);
   const [params] = useSearchParams();
   const navigate = useNavigate();
 
@@ -25,6 +29,7 @@ function Autorizar() {
   const [error, setError] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [autorizando, setAutorizando] = useState(false);
+  const autorizadaSola = useRef(false);
 
   const comoObjeto = () => Object.fromEntries(params.entries());
 
@@ -69,6 +74,12 @@ function Autorizar() {
       const cuerpo = await r.json();
 
       if (!r.ok) {
+        // Con la sesión vencida, una aplicación de la casa no muestra un
+        // error: se vuelve a pedir entrar y, al volver, sigue sola.
+        if (r.status === 401 && pedido?.de_la_casa) {
+          logout();
+          return;
+        }
         setError(cuerpo.error || 'No pudimos autorizar la aplicación');
         return;
       }
@@ -80,6 +91,14 @@ function Autorizar() {
       setAutorizando(false);
     }
   };
+
+  useEffect(() => {
+    if (pedido?.de_la_casa && token && !autorizadaSola.current) {
+      autorizadaSola.current = true;
+      autorizar();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedido, token]);
 
   const rechazar = () => navigate('/');
 
@@ -102,10 +121,19 @@ function Autorizar() {
   if (!token) {
     return (
       <Marco>
-        <h1 className="text-2xl font-bold mb-3">Entrá para autorizar</h1>
+        <h1 className="text-2xl font-bold mb-3">{pedido.de_la_casa ? 'Entrá con tu cuenta' : 'Entrá para autorizar'}</h1>
         <p className="text-tinta-media mb-8">
-          <strong className="text-tinta">{pedido.aplicacion}</strong> quiere acceso a tus
-          páginas. Primero entrá a tu cuenta.
+          {pedido.de_la_casa ? (
+            <>
+              Para seguir a <strong className="text-tinta">{pedido.aplicacion}</strong>, entrá con tu
+              cuenta de Rezon.ar.
+            </>
+          ) : (
+            <>
+              <strong className="text-tinta">{pedido.aplicacion}</strong> quiere acceso a tus
+              páginas. Primero entrá a tu cuenta.
+            </>
+          )}
         </p>
         <button
           onClick={() => {
@@ -120,6 +148,20 @@ function Autorizar() {
         </button>
       </Marco>
     );
+  }
+
+  if (pedido.de_la_casa) {
+    if (error) {
+      return (
+        <Marco>
+          <h1 className="text-2xl font-bold mb-3">No pudimos seguir</h1>
+          <p className="text-tinta-media mb-8" role="alert">{error}</p>
+          <button onClick={rechazar} className="text-tinta-media hover:text-tinta">Volver al inicio</button>
+        </Marco>
+      );
+    }
+
+    return <Marco><p className="text-tinta-suave">Entrando a {pedido.aplicacion}...</p></Marco>;
   }
 
   return (

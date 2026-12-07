@@ -214,6 +214,150 @@ class OAuthHandlerTest extends HandlerTestCase
         $this->assertSame('invalid_grant', $r->body['error']);
     }
 
+    // ------------------------------------------------------ cursos.rezon.ar
+
+    private function hayClienteDeCursos()
+    {
+        $this->db->onSelect('FROM oauth_clients WHERE client_id', [[
+            'id' => 2, 'client_id' => 'cursos', 'secreto_hash' => null, 'nombre' => 'Rezon.ar Cursos',
+            'redirect_uris' => json_encode(['https://cursos.rezon.ar/auth/vuelta']),
+            'de_la_casa' => 1, 'scopes' => 'cursos',
+        ]]);
+    }
+
+    private function pedidoCursos(array $overrides = [])
+    {
+        return $this->pedido(array_merge([
+            'client_id' => 'cursos',
+            'redirect_uri' => 'https://cursos.rezon.ar/auth/vuelta',
+            'scope' => 'cursos',
+            'resource' => 'https://cursos.rezon.ar',
+        ], $overrides));
+    }
+
+    /** La pantalla no pregunta nada a quien ya está logueado: la app es de la casa. */
+    public function testRevisarDiceQueCursosEsDeLaCasa()
+    {
+        $this->hayClienteDeCursos();
+
+        $r = OAuthHandler::revisar($this->db, new Request('GET', [], $this->pedidoCursos()));
+
+        $this->assertSame(200, $r->status);
+        $this->assertTrue($r->body['de_la_casa']);
+        $this->assertSame('cursos', $r->body['scope']);
+    }
+
+    /** "de_la_casa" lo dice la base; ningún parámetro del pedido lo prende. */
+    public function testUnClienteMcpNoEsDeLaCasaAunqueLoPida()
+    {
+        $this->hayCliente();
+
+        $r = OAuthHandler::revisar($this->db, new Request('GET', [], $this->pedido(['de_la_casa' => '1'])));
+
+        $this->assertFalse($r->body['de_la_casa']);
+        $this->assertSame('eventos', $r->body['scope']);
+    }
+
+    public function testAprobarCursosEmiteUnCodigoDeCursos()
+    {
+        $this->hayClienteDeCursos();
+        $this->db->onWrite('INSERT INTO oauth_codes', 1);
+
+        $r = OAuthHandler::aprobar($this->db, new Request('POST', $this->pedidoCursos(), [], $this->sesion()));
+
+        $this->assertSame(200, $r->status);
+        $this->assertStringStartsWith('https://cursos.rezon.ar/auth/vuelta?code=', $r->body['redirect_to']);
+        $params = $this->db->paramsFor('INSERT INTO oauth_codes');
+        $this->assertContains('cursos', $params);
+        $this->assertContains('https://cursos.rezon.ar', $params);
+    }
+
+    /** Lo que se guarda es lo revisado: un resource ajeno no llega a la base. */
+    public function testAprobarRechazaUnRecursoEquivocado()
+    {
+        $this->hayClienteDeCursos();
+
+        $r = OAuthHandler::aprobar($this->db, new Request('POST', $this->pedidoCursos([
+            'resource' => 'https://frontend.test/mcp',
+        ]), [], $this->sesion()));
+
+        $this->assertSame(400, $r->status);
+        $this->assertSame(0, $this->db->countCalls('INSERT INTO oauth_codes'));
+    }
+
+    public function testLaMetadataAnunciaLosAlcancesYLaRevocacion()
+    {
+        $r = OAuthHandler::metadataServidor($this->db, new Request('GET'));
+
+        $this->assertSame(['eventos', 'cursos'], $r->body['scopes_supported']);
+        $this->assertStringEndsWith('/oauth/revoke', $r->body['revocation_endpoint']);
+    }
+
+    /** El server MCP sigue anunciando sólo lo suyo. */
+    public function testLaMetadataDelMcpSoloAnunciaEventos()
+    {
+        $r = OAuthHandler::metadataRecurso($this->db, new Request('GET'));
+
+        $this->assertSame(['eventos'], $r->body['scopes_supported']);
+        $this->assertSame('https://frontend.test/mcp', $r->body['resource']);
+    }
+
+    // ------------------------------------------------------------ revocación
+
+    private function revocacion(array $form)
+    {
+        return OAuthHandler::revocar($this->db, new Request('POST', [], [], null, [], [], $form));
+    }
+
+    public function testElLogoutRevocaElToken()
+    {
+        $this->hayClienteDeCursos();
+        $this->db->onSelect('FROM oauth_tokens WHERE token_hash', [[
+            'id' => 4, 'client_id' => 'cursos', 'user_id' => 7, 'familia' => 'f00dfeedf00dfeedf00dfeedf00dfeed',
+        ]]);
+        $this->db->onWrite('WHERE familia = ?', 1);
+
+        $r = $this->revocacion(['token' => 'el-token', 'client_id' => 'cursos']);
+
+        $this->assertSame(200, $r->status);
+        $this->assertSame(1, $this->db->countCalls('WHERE familia = ?'));
+    }
+
+    /** RFC 7009: un token que no conocemos no es un error para quien pregunta. */
+    public function testRevocarUnTokenDesconocidoContesta200()
+    {
+        $this->hayClienteDeCursos();
+
+        $r = $this->revocacion(['token' => 'inventado', 'client_id' => 'cursos']);
+
+        $this->assertSame(200, $r->status);
+        $this->assertSame(0, $this->db->countCalls('UPDATE oauth_tokens'));
+    }
+
+    public function testRevocarSinTokenEsUnPedidoInvalido()
+    {
+        $r = $this->revocacion(['client_id' => 'cursos']);
+
+        $this->assertSame(400, $r->status);
+        $this->assertSame('invalid_request', $r->body['error']);
+    }
+
+    public function testRevocarConUnClienteDesconocidoNoSeAtiende()
+    {
+        $this->db->onSelect('FROM oauth_clients WHERE client_id', []);
+
+        $r = $this->revocacion(['token' => 'el-token', 'client_id' => 'quien-sabe']);
+
+        $this->assertSame(401, $r->status);
+        $this->assertSame('invalid_client', $r->body['error']);
+        $this->assertSame(0, $this->db->countCalls('FROM oauth_tokens'));
+    }
+
+    public function testRevocarSoloPorPost()
+    {
+        $this->assertSame(405, OAuthHandler::revocar($this->db, new Request('GET'))->status);
+    }
+
     // ----------------------------------------------------------- conexiones
 
     public function testLasConexionesExigenSesion()

@@ -17,7 +17,7 @@ class OAuthHandler
     /** Dirección pública del server MCP, que es el recurso protegido. */
     public static function urlDelRecurso()
     {
-        return self::base() . '/mcp';
+        return OAuth::recursoDe(OAuth::SCOPE_EVENTOS);
     }
 
     /**
@@ -35,7 +35,9 @@ class OAuthHandler
             'authorization_endpoint' => $base . '/oauth/authorize',
             'token_endpoint' => $base . '/oauth/token',
             'registration_endpoint' => $base . '/oauth/registrar',
-            'scopes_supported' => [OAuth::SCOPE],
+            'revocation_endpoint' => $base . '/oauth/revoke',
+            'revocation_endpoint_auth_methods_supported' => ['none'],
+            'scopes_supported' => OAuth::SCOPES,
             'response_types_supported' => ['code'],
             'grant_types_supported' => ['authorization_code', 'refresh_token'],
             'token_endpoint_auth_methods_supported' => ['none'],
@@ -56,7 +58,7 @@ class OAuthHandler
         return Response::ok([
             'resource' => self::urlDelRecurso(),
             'authorization_servers' => [self::base()],
-            'scopes_supported' => [OAuth::SCOPE],
+            'scopes_supported' => [OAuth::SCOPE_EVENTOS],
             'bearer_methods_supported' => ['header'],
         ]);
     }
@@ -95,6 +97,10 @@ class OAuthHandler
      * El frontend pregunta si el pedido es válido y quién lo hace, para poder
      * mostrar "tal aplicación quiere administrar tus eventos" en vez de un
      * cartel genérico. No hace falta sesión: todavía no se autorizó nada.
+     *
+     * `de_la_casa` le dice a la pantalla que no pregunte: la aplicación es de
+     * Rezon.ar misma y la persona no tiene nada que conceder. Lo decide la
+     * base, no el pedido: ningún parámetro lo puede prender.
      */
     public static function revisar($db, Request $req)
     {
@@ -104,9 +110,15 @@ class OAuthHandler
             return Response::error(400, $revision['error']);
         }
 
+        $scope = $revision['pedido']['scope'];
+
         return Response::ok([
             'aplicacion' => $revision['cliente']['nombre'],
-            'permiso' => 'Crear y administrar los eventos de tus páginas, y ver las ventas de entradas.',
+            'scope' => $scope,
+            'de_la_casa' => $revision['cliente']['de_la_casa'],
+            'permiso' => $scope === OAuth::SCOPE_CURSOS
+                ? 'Ver tus cursos y tu avance con tu cuenta de Rezon.ar.'
+                : 'Crear y administrar los eventos de tus páginas, y ver las ventas de entradas.',
         ]);
     }
 
@@ -140,12 +152,13 @@ class OAuthHandler
             return Response::error(400, $revision['error']);
         }
 
-        $codigo = OAuth::emitirCodigo($db, $req->userId(), $req->body);
+        $codigo = OAuth::emitirCodigo($db, $req->userId(), $revision['pedido']);
 
         // El destino lo arma el servidor y no el navegador: es la única forma
         // de garantizar que el código vaya a una dirección registrada.
-        $destino = $req->body['redirect_uri']
-            . (strpos($req->body['redirect_uri'], '?') === false ? '?' : '&')
+        $vuelta = $revision['pedido']['redirect_uri'];
+        $destino = $vuelta
+            . (strpos($vuelta, '?') === false ? '?' : '&')
             . http_build_query(array_filter([
                 'code' => $codigo,
                 'state' => isset($req->body['state']) ? $req->body['state'] : null,
@@ -184,6 +197,40 @@ class OAuthHandler
         }
 
         return Response::ok($resultado['token']);
+    }
+
+    /**
+     * Revocación de un token por la aplicación que lo tiene (RFC 7009): es el
+     * "cerrar sesión" de cursos.rezon.ar.
+     *
+     * Los clientes son públicos, así que se identifican sólo con su
+     * client_id. Un token desconocido o de otra aplicación contesta 200 igual
+     * (el RFC lo pide así), pero no revoca nada.
+     */
+    public static function revocar($db, Request $req)
+    {
+        if ($req->method !== 'POST') {
+            return Response::methodNotAllowed();
+        }
+
+        // Igual que el de token: se llama con formulario.
+        $params = empty($req->body) ? $req->form : $req->body;
+
+        $token = isset($params['token']) && is_string($params['token']) ? $params['token'] : '';
+        $clientId = isset($params['client_id']) && is_string($params['client_id']) ? $params['client_id'] : '';
+
+        if ($token === '') {
+            return Response::json(400, ['error' => 'invalid_request']);
+        }
+
+        if ($clientId === '' || OAuth::cliente($db, $clientId) === null) {
+            return Response::json(401, ['error' => 'invalid_client']);
+        }
+
+        $pista = isset($params['token_type_hint']) ? $params['token_type_hint'] : null;
+        OAuth::revocar($db, $token, $clientId, $pista);
+
+        return Response::ok([]);
     }
 
     /** Aplicaciones conectadas de la persona, y desconexión. */

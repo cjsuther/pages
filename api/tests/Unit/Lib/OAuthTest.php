@@ -304,7 +304,7 @@ class OAuthTest extends HandlerTestCase
         ]]);
         $this->db->onWrite('UPDATE oauth_tokens SET ultimo_uso_en', 1);
 
-        $u = OAuth::usuario($this->db, 'un-token');
+        $u = OAuth::usuario($this->db, 'un-token', OAuth::SCOPE_EVENTOS);
 
         $this->assertSame(7, $u['user_id']);
         $this->assertTrue($u['por_clave_api']);
@@ -317,14 +317,14 @@ class OAuthTest extends HandlerTestCase
             'email' => 'ana@example.com', 'name' => 'Ana',
         ]]);
 
-        $this->assertNull(OAuth::usuario($this->db, 'un-token'));
+        $this->assertNull(OAuth::usuario($this->db, 'un-token', OAuth::SCOPE_EVENTOS));
     }
 
     public function testUnTokenQueNoExisteNoIdentificaANadie()
     {
         $this->db->onSelect('FROM oauth_tokens t', []);
 
-        $this->assertNull(OAuth::usuario($this->db, 'inventado'));
+        $this->assertNull(OAuth::usuario($this->db, 'inventado', OAuth::SCOPE_EVENTOS));
     }
 
     // ----------------------------------------------------------- desconectar
