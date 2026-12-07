@@ -173,7 +173,7 @@ class McpHandler
             return ClavesApi::usuario($db, $credencial);
         }
 
-        return OAuth::usuario($db, $credencial);
+        return OAuth::usuario($db, $credencial, OAuth::SCOPE_EVENTOS);
     }
 
     /** Dónde está publicado quién autoriza el acceso a este server. */
