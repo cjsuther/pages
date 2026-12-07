@@ -76,6 +76,10 @@ class CorreoProductos
             return ['enviado' => false, 'motivo' => $motivo];
         }
 
+        if (OrdenesDeProductos::esCurso($orden)) {
+            return self::mandarCurso($db, $orden, $mailer);
+        }
+
         $token = OrdenesDeProductos::token($orden);
 
         if ($token === null) {
@@ -101,6 +105,65 @@ class CorreoProductos
             $mensaje['responder'] = $contacto;
         }
 
+        $resultado = $mailer->enviar($mensaje);
+
+        self::anotar($db, $orden['id'], $resultado);
+
+        return $resultado['ok']
+            ? ['enviado' => true, 'motivo' => 'link enviado']
+            : ['enviado' => false, 'motivo' => $resultado['error']];
+    }
+
+    /**
+     * "Ya tenés tu curso": el link a cursos.rezon.ar, sin token. El curso se
+     * ve con la cuenta que lo compró, así que el mail no es una llave: si
+     * llega a otra persona, no le sirve para entrar.
+     */
+    private static function mandarCurso($db, array $orden, $mailer)
+    {
+        $curso = Cursos::delProducto($db, (int) $orden['product_id']);
+
+        if ($curso === null) {
+            return ['enviado' => false, 'motivo' => 'el curso no existe'];
+        }
+
+        $url = Cursos::url($curso['slug']);
+        $e = function ($valor) { return htmlspecialchars((string) $valor, ENT_QUOTES, 'UTF-8'); };
+        $contacto = CorreoEntradas::contacto($orden);
+        $vence = $curso['acceso_dias'] === null
+            ? 'Tenés acceso para siempre.'
+            : 'Tenés acceso durante ' . (int) $curso['acceso_dias'] . ' días desde hoy.';
+
+        $cuerpo = '<p style="margin:0 0 8px;color:#444444;font-size:15px">Hola ' . $e($orden['nombre'])
+            . ', ya podés empezar el curso. Entrá con tu cuenta de Rezon.ar (' . $e($orden['email']) . ').</p>'
+            . '<p style="margin:0 0 8px;color:#444444;font-size:15px">' . $e($vence) . '</p>'
+            . '<p style="text-align:center;margin:24px 0 0"><a href="' . $e($url) . '"'
+            . ' style="display:inline-block;padding:14px 28px;background:#000000;color:#ffffff;text-decoration:none;font-weight:700;border-radius:4px">ENTRAR AL CURSO</a></p>'
+            . ($contacto === null ? '' : '<p style="margin:24px 0 0;color:#999999;font-size:12px">Si tenés alguna duda, respondé este mail y le llega a ' . $e($orden['pagina']) . '.</p>');
+
+        $texto = implode("\n", array_filter([
+            'TU CURSO: ' . mb_strtoupper($orden['producto']),
+            '',
+            'Hola ' . $orden['nombre'] . ', ya podés empezar el curso. Entrá con tu cuenta de Rezon.ar (' . $orden['email'] . ').',
+            $vence,
+            '',
+            'Entrar al curso: ' . $url,
+            $contacto === null ? null : 'Dudas: ' . $contacto,
+        ], function ($l) { return $l !== null; }));
+
+        $mensaje = [
+            'para'       => $orden['email'],
+            'paraNombre' => $orden['nombre'],
+            'asunto'     => 'Ya tenés tu curso: ' . $orden['producto'],
+            'html'       => self::marcoHtml('TU CURSO', $orden['producto'], $cuerpo),
+            'texto'      => $texto,
+        ];
+
+        if ($contacto !== null) {
+            $mensaje['responder'] = $contacto;
+        }
+
+        $mailer = $mailer === null ? new Mailer() : $mailer;
         $resultado = $mailer->enviar($mensaje);
 
         self::anotar($db, $orden['id'], $resultado);

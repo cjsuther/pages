@@ -10,10 +10,19 @@
  *
  * Un físico (#43) se compra por el mismo camino, con cantidad, opciones,
  * dirección y horarios (PedidosFisicos), y sin nada que descargar.
+ *
+ * Un curso también (comprarCurso), con tres diferencias: hay que estar
+ * logueado (el acceso es de la cuenta, no del email), la comisión es la de
+ * cursos (Comision::porcentajeDeCursos) y el creador puede elegir que las
+ * comisiones las pague quien compra (CargosAlComprador).
  */
 class CompraProductoHandler
 {
     const MENSAJE_LINK_INVALIDO = 'Este link de descarga no es válido.';
+
+    const MENSAJE_CURSO_SIN_SESION = 'Para comprar un curso tenés que iniciar sesión en Rezon.ar.';
+
+    const MENSAJE_YA_TENES_EL_CURSO = 'Ya tenés este curso: entrá desde cursos.rezon.ar.';
 
     /** Los largos de las columnas de product_orders. */
     const LARGOS = ['nombre' => 150, 'email' => 255, 'telefono' => 50];
@@ -65,6 +74,10 @@ class CompraProductoHandler
         // Oculto: no acepta pedidos nuevos. Lo ya pedido sigue su curso.
         if (!ProductosDigitales::aceptaPedidos($producto)) {
             return Response::error(409, ProductosDigitales::MENSAJE_NO_DISPONIBLE);
+        }
+
+        if (OrdenesDeProductos::esCurso($producto)) {
+            return self::comprarCurso($db, $req, $producto, $comprador, $http, $mailer);
         }
 
         // Lo mismo que se le pide a quien compra una entrada.
@@ -152,6 +165,191 @@ class CompraProductoHandler
 
         return Response::created($respuesta);
     }
+
+    /**
+     * La compra de un curso.
+     *
+     * Hace falta la sesión de rezon.ar (el JWT, no el token de cursos): el
+     * acceso se le da a esa cuenta, y el email del mail sale de la cuenta, no
+     * del formulario. Quien ya tiene el curso vigente no lo vuelve a pagar.
+     *
+     * El precio del producto es lo que recibe el creador si eligió que las
+     * comisiones las pague quien compra (cargos_al_comprador): ahí el total
+     * es precio + Mercado Pago + Rezon.ar, con la cuenta de entradas
+     * (CargosAlComprador) y el porcentaje de cursos. Si no, se cobra el
+     * precio y la comisión de cursos sale de ahí.
+     *
+     * Un curso gratis no pasa por Mercado Pago: la orden nace pagada y el
+     * acceso se da en la misma transacción.
+     */
+    private static function comprarCurso($db, Request $req, array $producto, array $comprador, $http, $mailer)
+    {
+        $userId = $req->userId();
+
+        if ($userId === null) {
+            return Response::error(401, self::MENSAJE_CURSO_SIN_SESION);
+        }
+
+        $stmt = $db->prepare('SELECT id, email, name FROM users WHERE id = ?');
+        $stmt->execute([(int) $userId]);
+        $cuenta = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($cuenta === false) {
+            return Response::error(401, self::MENSAJE_CURSO_SIN_SESION);
+        }
+
+        $curso = Cursos::delProducto($db, (int) $producto['producto_id']);
+
+        if ($curso === null || $curso['estado'] !== 'publicado') {
+            return Response::error(409, ProductosDigitales::MENSAJE_NO_DISPONIBLE);
+        }
+
+        if (AccesosACursos::vigente($db, (int) $userId, (int) $curso['id']) !== null) {
+            return Response::error(409, self::MENSAJE_YA_TENES_EL_CURSO);
+        }
+
+        $nombre = trim($comprador['nombre']) !== '' ? $comprador['nombre'] : (string) $cuenta['name'];
+        $comprador = [
+            'nombre'   => mb_substr(trim($nombre), 0, self::LARGOS['nombre']),
+            'email'    => (string) $cuenta['email'],
+            'telefono' => $comprador['telefono'],
+        ];
+
+        $problema = Entradas::validarComprador($comprador + ['cantidad' => 1]);
+
+        if ($problema !== null) {
+            return Response::error(400, $problema);
+        }
+
+        $linkId = (int) $producto['id'];
+        $productoId = (int) $producto['producto_id'];
+        $precio = round((float) $producto['precio'], 2);
+        $extra = ['user_id' => (int) $userId];
+
+        if ($precio <= 0) {
+            return self::pedirCursoGratis($db, $productoId, $comprador, $extra, $req->ip(), $curso, $mailer);
+        }
+
+        $tokenMp = Cobros::tokenDelEvento($db, $linkId, $http);
+
+        if ($tokenMp === null) {
+            return Response::error(503, 'Este curso no se puede cobrar en este momento. Probá más tarde.');
+        }
+
+        // La comisión sólo se manda si la página conectó por OAuth (como en
+        // entradas y productos). Si la paga quien compra, es exactamente lo
+        // que se le sumó (y ya vale 0 sin split).
+        $admiteSplit = Cobros::eventoAdmiteSplit($db, $linkId);
+        $porcentaje = Comision::porcentajeDeCursos();
+        $tasas = empty($curso['cargos_al_comprador']) ? null : CargosAlComprador::tasasDeCurso($admiteSplit);
+        $cargos = $tasas === null ? null : CargosAlComprador::calcular($precio, $tasas);
+
+        if ($cargos !== null) {
+            $total = $cargos['total'];
+            $comision = $cargos['plataforma'];
+            $extra['cargo_mercadopago'] = $cargos['mercadopago'];
+            $extra['cargo_plataforma'] = $cargos['plataforma'];
+        } else {
+            $total = $precio;
+            $comision = $admiteSplit ? Comision::sobre($precio, $porcentaje) : 0.0;
+        }
+
+        $items = [['titulo' => $producto['text'], 'cantidad' => 1, 'precio' => $precio]];
+
+        if ($cargos !== null && $cargos['mercadopago'] > 0) {
+            $items[] = ['titulo' => CheckoutHandler::CARGO_MERCADOPAGO, 'cantidad' => 1, 'precio' => $cargos['mercadopago']];
+        }
+
+        if ($cargos !== null && $cargos['plataforma'] > 0) {
+            $items[] = ['titulo' => CheckoutHandler::CARGO_PLATAFORMA, 'cantidad' => 1, 'precio' => $cargos['plataforma']];
+        }
+
+        // Lo que ve quien compra en Mercado Pago tiene que ser al centavo lo
+        // que se va a comparar con el pago al acreditarlo.
+        $suma = 0;
+
+        foreach ($items as $item) {
+            $suma += (int) round((float) $item['precio'] * 100);
+        }
+
+        if ($suma !== (int) round($total * 100)) {
+            return Response::serverError('No se pudo armar el cobro');
+        }
+
+        $orden = OrdenesDeProductos::crear($db, $productoId, $comprador, $total, $req->ip(), null, $extra);
+
+        $preferencia = (new MercadoPago($tokenMp, $http))->crearPreferencia([
+            'titulo'     => $producto['text'],
+            'cantidad'   => 1,
+            'precio'     => $total,
+            'items'      => $items,
+            'moneda'     => 'ARS',
+            'referencia' => $orden['codigo'],
+            'urlRetorno' => self::urlDeRetorno($orden['codigo']),
+            'urlAviso'   => self::urlDeAviso($orden['codigo']),
+            'comision'   => $comision,
+            'comprador'  => $comprador,
+        ]);
+
+        if (!$preferencia['ok']) {
+            OrdenesDeProductos::cancelar($db, $orden['codigo']);
+
+            return Response::error(502, 'No se pudo iniciar el pago: ' . $preferencia['error']);
+        }
+
+        OrdenesDeProductos::guardarPreferencia($db, $orden['id'], $preferencia['id']);
+        OrdenesDeProductos::guardarComision($db, $orden['id'], $comision, $comision > 0 ? $porcentaje : 0);
+
+        // Sin token: un curso no se descarga, se entra con la cuenta.
+        return Response::created([
+            'success'  => true,
+            'codigo'   => $orden['codigo'],
+            'estado'   => 'pendiente',
+            'url'      => $preferencia['url'],
+            'total'    => $total,
+            'desglose' => $cargos === null ? null : [
+                'precio'      => $cargos['precio'],
+                'mercadopago' => $cargos['mercadopago'],
+                'plataforma'  => $cargos['plataforma'],
+            ],
+        ]);
+    }
+
+    /**
+     * Un curso gratis: la orden nace pagada y el acceso se da en la misma
+     * transacción. Cuenta para el límite de pedidos gratis por hora.
+     */
+    private static function pedirCursoGratis($db, $productoId, array $comprador, array $extra, $ip, array $curso, $mailer)
+    {
+        if (OrdenesDeProductos::superaLimiteGratis($db, $comprador['email'], $ip)) {
+            return Response::error(429, OrdenesDeProductos::MENSAJE_DEMASIADOS_PEDIDOS);
+        }
+
+        $db->beginTransaction();
+
+        try {
+            $orden = OrdenesDeProductos::crear($db, $productoId, $comprador, 0, $ip, null, $extra);
+            AccesosACursos::otorgarPorOrden($db, $orden['id'], 'gratis');
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            throw $e;
+        }
+
+        self::mandarLink($db, $orden['codigo'], $mailer);
+
+        return Response::created([
+            'success'   => true,
+            'codigo'    => $orden['codigo'],
+            'estado'    => 'pagada',
+            'url'       => null,
+            'curso_url' => Cursos::url($curso['slug']),
+        ]);
+    }
+
 
     /**
      * Valida lo propio de la compra de un físico y arma la foto del pedido.
@@ -373,6 +571,16 @@ class CompraProductoHandler
             return Response::ok(['recibido' => true, 'motivo' => $problema]);
         }
 
+        // Una orden ya pagada sobre la que Mercado Pago avisa algo nuevo: una
+        // devolución, un contracargo, un reclamo. Se anota y, si es un curso
+        // devuelto o con contracargo, se le quita el acceso. Un aprobado sin
+        // novedades sigue como siempre ("ya estaba pagada").
+        if ($orden['estado'] === 'pagada' && ($pago['estado'] !== 'approved' || (float) $pago['devuelto'] > 0)) {
+            $posterior = OrdenesDeProductos::registrarPagoPosterior($db, $orden['codigo'], $pagoId, $pago);
+
+            return Response::ok(['recibido' => true, 'motivo' => $posterior['motivo']]);
+        }
+
         $resultado = OrdenesDeProductos::acreditarPago($db, $orden['codigo'], $pagoId, $pago['estado'], $pago);
 
         if ($resultado['acreditada']) {
@@ -433,6 +641,46 @@ class CompraProductoHandler
         ];
     }
 
+    /**
+     * Le pregunta a Mercado Pago por el pago de una compra de un curso ya
+     * acreditada, para enterarse de devoluciones y contracargos hechos por
+     * fuera (y resolver las devoluciones pedidas desde Rezon que quedaron
+     * inciertas). Sólo pregunta: nunca mueve plata.
+     *
+     * @return array{revisada: bool, revocados: int, motivo: string}
+     */
+    public static function revisarPagada($db, $codigo, $http = null)
+    {
+        $orden = OrdenesDeProductos::orden($db, $codigo);
+
+        if ($orden === null || $orden['estado'] !== 'pagada' || empty($orden['mp_payment_id'])) {
+            return ['revisada' => false, 'revocados' => 0, 'motivo' => 'no hay nada que revisar'];
+        }
+
+        $tokenMp = self::tokenDeLaOrden($db, $orden, $http);
+
+        if ($tokenMp === null) {
+            OrdenesDeProductos::marcarRevisada($db, $orden['id']);
+
+            return ['revisada' => false, 'revocados' => 0, 'motivo' => 'la página no tiene credenciales'];
+        }
+
+        $pago = (new MercadoPago($tokenMp, $http))->consultarPago($orden['mp_payment_id']);
+
+        if (!$pago['ok']) {
+            OrdenesDeProductos::marcarRevisada($db, $orden['id']);
+
+            return ['revisada' => false, 'revocados' => 0, 'motivo' => 'no se pudo consultar el pago'];
+        }
+
+        // Primero las devoluciones pedidas desde Rezon: si Mercado Pago ya
+        // las refleja, se aprueban (y revocan) antes de mirar el estado.
+        DevolucionesDeCursos::resolver($db, $orden['id'], $pago);
+        $posterior = OrdenesDeProductos::registrarPagoPosterior($db, $orden['codigo'], $orden['mp_payment_id'], $pago);
+
+        return ['revisada' => true, 'revocados' => $posterior['revocados'], 'motivo' => $posterior['motivo']];
+    }
+
     // ----------------------------------------------------------------- orden
 
     /**
@@ -490,6 +738,13 @@ class CompraProductoHandler
 
         if (ProductosFisicos::esFisico($orden)) {
             $respuesta = array_merge($respuesta, self::pedidoPublico($db, $orden));
+        }
+
+        // Un curso no se descarga: se entra con la cuenta que lo compró.
+        if (OrdenesDeProductos::esCurso($orden)) {
+            $curso = Cursos::delProducto($db, (int) $orden['product_id']);
+            $respuesta['tipo'] = 'curso';
+            $respuesta['curso_url'] = $curso === null ? null : Cursos::url($curso['slug']);
         }
 
         return Response::ok(['orden' => $respuesta]);

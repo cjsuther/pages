@@ -181,6 +181,25 @@ class CargosAlComprador
     }
 
     /**
+     * Las tasas de la compra de un curso cuyo creador eligió que las pague
+     * quien compra, o null si la función está apagada. La de Rezon.ar es la
+     * de cursos (Comision::porcentajeDeCursos), no la de entradas; sin split,
+     * 0, por lo mismo que en tasasDelEvento.
+     */
+    public static function tasasDeCurso($admiteSplit)
+    {
+        $tasas = self::tasas();
+
+        if ($tasas === null) {
+            return null;
+        }
+
+        $tasas['plataforma_porcentaje'] = $admiteSplit ? Comision::porcentajeDeCursos() : 0.0;
+
+        return $tasas;
+    }
+
+    /**
      * El desglose de lo que paga quien compra.
      *
      * @param float      $precio Lo que valen las entradas (lo que recibe el organizador)

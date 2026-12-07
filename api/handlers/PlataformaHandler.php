@@ -95,7 +95,8 @@ class PlataformaHandler
         ],
         'productos' => [
             'tabla' => 'product_orders',
-            'tipo'  => "INNER JOIN digital_products dp ON dp.id = o.product_id AND dp.tipo = 'digital'",
+            // Los cursos cuentan como productos digitales.
+            'tipo'  => "INNER JOIN digital_products dp ON dp.id = o.product_id AND dp.tipo IN ('digital', 'curso')",
             'item'  => 'COALESCE(l.text, dp.titulo)',
             'joins' => self::JOINS_PRODUCTO,
         ],

@@ -79,6 +79,8 @@ define('VAPID_SUBJECT', 'mailto:test@test.local');
 define('PAYMENTS_ENCRYPTION_KEY', 'clave-de-prueba-para-cifrar-credenciales-de-cobro');
 
 define('PLATFORM_FEE_PERCENT', 10);
+// Distinto del de producción (2) y del de entradas, por el mismo motivo.
+define('COURSE_FEE_PERCENT', 4);
 // A propósito distintos de los de producción (4.39 y 10): así un test
 // que pase sólo porque el número está escrito en el código se cae.
 define('MP_FEE_PERCENT', 7.25);

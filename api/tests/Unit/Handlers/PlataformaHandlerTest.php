@@ -177,7 +177,7 @@ class PlataformaHandlerTest extends HandlerTestCase
     }
 
     /** El resumen de cada tipo de producto, sin los joins de la página. */
-    const DIGITALES = "FROM product_orders o INNER JOIN digital_products dp ON dp.id = o.product_id AND dp.tipo = 'digital' WHERE";
+    const DIGITALES = "FROM product_orders o INNER JOIN digital_products dp ON dp.id = o.product_id AND dp.tipo IN ('digital', 'curso') WHERE";
     const FISICOS = "FROM product_orders o INNER JOIN digital_products dp ON dp.id = o.product_id AND dp.tipo = 'fisico' WHERE";
 
     /** Sin ventas de productos, el reporte es el mismo de siempre. */
@@ -262,7 +262,7 @@ class PlataformaHandlerTest extends HandlerTestCase
         $this->assertSame(1182.5, $res->body['resumen']['cobrada']);
 
         foreach ($this->db->callsFor('FROM product_orders o') as $llamada) {
-            $this->assertMatchesRegularExpression("/dp\.tipo = '(digital|fisico)'/", $llamada['sql']);
+            $this->assertMatchesRegularExpression("/dp\.tipo (= 'fisico'|IN \('digital', 'curso'\))/", $llamada['sql']);
         }
         $this->assertSame(4, $this->db->countCalls("dp.tipo = 'fisico'"), 'resumen, meses, páginas y a revisar');
     }
@@ -297,7 +297,7 @@ class PlataformaHandlerTest extends HandlerTestCase
             $fila(['mes' => '2026-09']),
             $fila(['mes' => '2026-10']),
         ]);
-        $this->db->onSelect("dp.tipo = 'digital' LEFT JOIN links", [
+        $this->db->onSelect("dp.tipo IN ('digital', 'curso') LEFT JOIN links", [
             $fila(['id' => 1, 'title' => 'La Sala', 'url_slug' => 'la-sala']),
             $fila(['id' => 2, 'title' => 'Otra', 'url_slug' => 'otra', 'cobrada' => '99.00']),
         ]);
@@ -332,7 +332,7 @@ class PlataformaHandlerTest extends HandlerTestCase
 
         PlataformaHandler::comisiones($this->db, $this->get([], $this->user(9)));
 
-        $sql = $this->db->callsFor("dp.tipo = 'digital' LEFT JOIN links")[0]['sql'];
+        $sql = $this->db->callsFor("dp.tipo IN ('digital', 'curso') LEFT JOIN links")[0]['sql'];
         $this->assertStringContainsString('LEFT JOIN links l ON l.id = dp.link_id', $sql);
         $this->assertStringContainsString('COALESCE(lg.page_id, dp.page_id)', $sql);
     }
