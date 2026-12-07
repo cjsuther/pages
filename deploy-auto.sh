@@ -114,6 +114,7 @@ set +e
 {
   (cd api && composer install --no-interaction --no-progress) &&
   (cd frontend && npm ci --no-audit --no-fund) &&
+  (cd cursos && npm ci --no-audit --no-fund) &&
   ./deploy.sh
 } > "$LOG" 2>&1
 STATUS=$?
