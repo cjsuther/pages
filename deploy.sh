@@ -2,10 +2,11 @@
 #
 # Deployment a producción (rezon.ar, Hostinger).
 #
-#   ./deploy.sh                 despliega API + frontend
+#   ./deploy.sh                 despliega API + frontend + cursos
 #   ./deploy.sh --dry-run       muestra qué haría, sin tocar el servidor
 #   ./deploy.sh --only api      sólo el backend
-#   ./deploy.sh --only frontend sólo el frontend
+#   ./deploy.sh --only frontend sólo el frontend (rezon.ar y Carcajada)
+#   ./deploy.sh --only cursos   sólo cursos.rezon.ar
 #   ./deploy.sh --skip-tests    omite la suite (no recomendado)
 #
 # Siempre, con cualquier opción, compara la base de producción con el esquema
@@ -15,6 +16,8 @@
 # Qué NO toca nunca en el servidor:
 #   - api/config.php   credenciales de producción
 #   - api/uploads/*    imágenes subidas por los usuarios
+#   - public_html/cursos y public_html/carcajada desde el rsync de la raíz:
+#     son de sus subdominios (deploy-rsync.sh, probado por tests/deploy-rsync.sh)
 #
 set -uo pipefail
 
@@ -31,6 +34,9 @@ REMOTE_ROOT="/home/u414051709/domains/rezon.ar/public_html"
 # Carcajada corre la misma aplicación en su propio subdominio: se le copia el
 # mismo build, con su .htaccess.
 REMOTE_CARCAJADA="/home/u414051709/domains/rezon.ar/public_html/carcajada"
+# cursos.rezon.ar: app aparte (cursos/), con su propio build y su .htaccess.
+REMOTE_CURSOS="/home/u414051709/domains/rezon.ar/public_html/cursos"
+CURSOS_URL="https://cursos.rezon.ar"
 REMOTE_BACKUPS="/home/u414051709/backups"
 SITE_URL="https://rezon.ar"
 
@@ -40,6 +46,11 @@ REMOTE_PHP="/opt/alt/php83/usr/bin/php"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 API_DIR="$PROJECT_DIR/api"
 FRONTEND_DIR="$PROJECT_DIR/frontend"
+CURSOS_DIR="$PROJECT_DIR/cursos"
+
+# FILTROS_RAIZ y FILTROS_CURSOS: qué no puede borrar ni pisar cada rsync.
+# shellcheck source=deploy-rsync.sh
+source "$PROJECT_DIR/deploy-rsync.sh"
 
 DRY_RUN=0
 SKIP_TESTS=0
@@ -52,18 +63,19 @@ while [ $# -gt 0 ]; do
     --dry-run)    DRY_RUN=1 ;;
     --skip-tests) SKIP_TESTS=1 ;;
     --only)       ONLY="${2:-}"; shift ;;
-    -h|--help)    sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help)    sed -n '2,22p' "$0"; exit 0 ;;
     *)            echo "Opción desconocida: $1"; exit 1 ;;
   esac
   shift
 done
 
-if [ -n "$ONLY" ] && [ "$ONLY" != "api" ] && [ "$ONLY" != "frontend" ]; then
-  echo "--only acepta 'api' o 'frontend'"; exit 1
+if [ -n "$ONLY" ] && [ "$ONLY" != "api" ] && [ "$ONLY" != "frontend" ] && [ "$ONLY" != "cursos" ]; then
+  echo "--only acepta 'api', 'frontend' o 'cursos'"; exit 1
 fi
 
 hacer_api()      { [ -z "$ONLY" ] || [ "$ONLY" = "api" ]; }
 hacer_frontend() { [ -z "$ONLY" ] || [ "$ONLY" = "frontend" ]; }
+hacer_cursos()   { [ -d "$CURSOS_DIR" ] && { [ -z "$ONLY" ] || [ "$ONLY" = "cursos" ]; }; }
 
 # ------------------------------------------------------------------- utilidades
 
@@ -107,6 +119,13 @@ if [ -n "$(git -C "$PROJECT_DIR" status --porcelain 2>/dev/null)" ]; then
 fi
 
 [ -f "$API_DIR/config.php" ] || morir "falta api/config.php (copiá config.example.php)"
+
+# Antes de tocar nada: que el rsync de la raíz no pueda borrar las carpetas de
+# los subdominios (cursos/, carcajada/). Es rsync local contra carpetas
+# temporales; corre siempre, también con --skip-tests.
+bash "$PROJECT_DIR/tests/deploy-rsync.sh" >/dev/null \
+  || morir "tests/deploy-rsync.sh falló: el deploy podría borrar un subdominio"
+ok "el rsync de la raíz no toca cursos/ ni carcajada/"
 
 # --------------------------------------------------------- esquema de la base
 #
@@ -155,6 +174,16 @@ else
   else
     aviso "node_modules ausente (npm install en frontend/); se omite"
   fi
+
+  if hacer_cursos; then
+    titulo "Tests de cursos"
+    if [ -d "$CURSOS_DIR/node_modules" ]; then
+      ( cd "$CURSOS_DIR" && npm test --silent ) || morir "fallaron los tests de cursos; no se despliega"
+      ok "Vitest de cursos en verde"
+    else
+      aviso "node_modules ausente (npm ci en cursos/); se omite"
+    fi
+  fi
 fi
 
 # ------------------------------------------------------------------------ build
@@ -176,6 +205,28 @@ if hacer_frontend; then
   ok "build OK ($(basename "$BUNDLE"))"
 fi
 
+if hacer_cursos; then
+  titulo "Build de cursos"
+  [ -d "$CURSOS_DIR/node_modules" ] || morir "falta cursos/node_modules (npm ci en cursos/)"
+  ( cd "$CURSOS_DIR" && npm run build ) >/dev/null 2>&1 || morir "falló el build de cursos"
+
+  [ -f "$CURSOS_DIR/dist/index.html" ] || morir "el build de cursos no generó dist/index.html"
+  [ -f "$CURSOS_DIR/dist/salud.json" ] || morir "el build de cursos no incluye salud.json"
+
+  BUNDLE_CURSOS=$(ls "$CURSOS_DIR/dist/assets/"*.js 2>/dev/null | head -1)
+  [ -n "$BUNDLE_CURSOS" ] || morir "el build de cursos no generó ningún bundle JS"
+  if grep -q "localhost:" "$CURSOS_DIR/dist/assets/"*.js; then
+    morir "el bundle de cursos apunta a localhost: revisá cursos/.env.production"
+  fi
+
+  # El .htaccess (SPA, CSP y headers) viaja dentro de dist/: así el rsync con
+  # --delete lo deja en su lugar en la misma pasada, sin un instante en que el
+  # subdominio quede sin CSP.
+  cp "$PROJECT_DIR/cursos-publico/.htaccess" "$CURSOS_DIR/dist/.htaccess" \
+    || morir "no se pudo copiar cursos-publico/.htaccess"
+  ok "build de cursos OK ($(basename "$BUNDLE_CURSOS"))"
+fi
+
 # ----------------------------------------------------------------------- backup
 
 if [ "$DRY_RUN" -eq 0 ]; then
@@ -183,7 +234,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   STAMP=$(date +%Y%m%d-%H%M%S)
   ssh_remoto "mkdir -p $REMOTE_BACKUPS && cd $REMOTE_ROOT && tar czf $REMOTE_BACKUPS/rezonar-predeploy-$STAMP.tar.gz \
       --exclude='api/uploads' --exclude='api/vendor' \
-      api index.html index.php .vite .htaccess sw.js 2>/dev/null" \
+      api index.html index.php .vite .htaccess sw.js \$(ls -d cursos 2>/dev/null) 2>/dev/null" \
     && ok "rezonar-predeploy-$STAMP.tar.gz" \
     || morir "no se pudo crear el backup; se aborta"
 fi
@@ -259,8 +310,10 @@ if hacer_frontend; then
   local_flags=(-az --omit-dir-times --no-perms)
   [ "$DRY_RUN" -eq 1 ] && local_flags+=(-n -v)
 
+  # FILTROS_RAIZ (deploy-rsync.sh) deja afuera las carpetas de los
+  # subdominios: public_html/cursos y public_html/carcajada no se tocan acá.
   rsync "${local_flags[@]}" \
-    --exclude '.DS_Store' \
+    "${FILTROS_RAIZ[@]}" \
     -e "ssh $SSH_OPTS -p $SSH_PORT" \
     "$FRONTEND_DIR/dist/" "$SSH_HOST:$REMOTE_ROOT/" \
     || morir "falló el rsync del frontend"
@@ -285,6 +338,18 @@ if hacer_frontend; then
     ssh_remoto "cd $REMOTE_ROOT/assets 2>/dev/null && ls | grep -Ev '^($VIGENTES)$' | xargs -r rm -f" \
       && ok "bundles de builds anteriores eliminados"
   fi
+fi
+
+# ----------------------------------------------------------------------- cursos
+
+if hacer_cursos; then
+  titulo "Desplegando cursos"
+
+  # Con --delete (sincronizar): public_html/cursos es sólo de este build, así
+  # que los bundles viejos se van solos. FILTROS_CURSOS preserva .well-known/.
+  sincronizar "$CURSOS_DIR/dist/" "$REMOTE_CURSOS/" "${FILTROS_CURSOS[@]}" \
+    || morir "falló el rsync de cursos"
+  ok "cursos.rezon.ar sincronizado"
 fi
 
 # ----------------------------------------------------------------- verificación
@@ -317,10 +382,25 @@ comprobar "página sin slug (400)" "$SITE_URL/api/public/page.php"           400
 comprobar "endpoint protegido"    "$SITE_URL/api/pages/index.php"           401
 comprobar "carcajada"             "https://carcajada.rezon.ar/"             200
 comprobar "carcajada, el QR"      "$SITE_URL/api/public/carcajada-hoy.php"  200
+comprobar "cursos"                "$CURSOS_URL/"                            200
+
+# El 200 de arriba no alcanza: el SPA contesta 200 a cualquier dirección, y
+# Hostinger también con la carpeta vacía. salud.json sólo existe si el build
+# de cursos está arriba (y si nadie borró public_html/cursos).
+if curl -s --max-time 20 "$CURSOS_URL/salud.json" | grep -q '"servicio":"cursos"'; then
+  ok "cursos, salud.json"
+else
+  printf "  ${ROJO}✗${NC} cursos: salud.json no responde (¿se borró public_html/cursos?)\n"
+  FALLOS=$((FALLOS+1))
+fi
 
 if hacer_frontend; then
   BUNDLE_NOMBRE=$(basename "$(ls "$FRONTEND_DIR/dist/assets/"*.js | head -1)")
   comprobar "bundle JS" "$SITE_URL/assets/$BUNDLE_NOMBRE" 200
+fi
+
+if hacer_cursos; then
+  comprobar "cursos, bundle JS" "$CURSOS_URL/assets/$(basename "$BUNDLE_CURSOS")" 200
 fi
 
 # Que ningún archivo de test o backup haya llegado al servidor.
