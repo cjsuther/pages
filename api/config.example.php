@@ -63,6 +63,10 @@ define('PAYMENTS_ENCRYPTION_KEY', 'CAMBIA_ESTO_POR_UNA_CLAVE_LARGA_Y_ALEATORIA')
 // quedó deshabilitada.
 define('PLATFORM_FEE_PERCENT', 1.5);
 
+// Comisión de Rezonar en la venta de cursos (cursos.rezon.ar), aparte de la
+// de entradas. Si no se define, el código usa 2 (Comision::CURSOS_POR_DEFECTO).
+define('COURSE_FEE_PERCENT', 2);
+
 // Lo que cobra Mercado Pago por procesar el pago, aparte de lo nuestro. No se
 // calcula ni se cobra acá: Mercado Pago lo descuenta solo. Está para poder
 // mostrárselo al dueño de la página cuando pone un precio, así hace la cuenta

@@ -46,6 +46,11 @@ class ProductosHandler
             return Response::error(400, 'Un producto físico no lleva archivo');
         }
 
+        // El contenido de un curso se carga en el editor del curso.
+        if (OrdenesDeProductos::esCurso($anterior)) {
+            return Response::error(400, 'Un curso no lleva archivo: su contenido se carga en el editor del curso');
+        }
+
         $archivo = isset($req->files['archivo']) ? $req->files['archivo'] : null;
         $error = self::errorDeSubida($archivo, $req);
 
@@ -149,8 +154,9 @@ class ProductosHandler
         $ventas = OrdenesDeProductos::ventas($db, $alcance[0], $alcance[1]);
 
         if ($req->param('formato') === 'excel') {
+            // Los cursos van con los digitales: no tienen pedido que entregar.
             $ordenes = $tipo === 'digital'
-                ? array_values(array_filter($ventas['ordenes'], function ($o) { return $o['tipo'] === 'digital'; }))
+                ? array_values(array_filter($ventas['ordenes'], function ($o) { return $o['tipo'] !== 'fisico'; }))
                 : $ventas['ordenes'];
 
             return Response::raw(200, OrdenesDeProductos::excel($ordenes),

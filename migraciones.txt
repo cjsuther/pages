@@ -56,3 +56,4 @@ migration_colaboraciones_automaticas.sql
 migration_invitados.sql
 migration_devoluciones.sql
 migration_oauth_cursos.sql
+migration_cursos.sql

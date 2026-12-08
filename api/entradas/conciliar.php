@@ -79,6 +79,22 @@ foreach (Entradas::pagadasSinDesglose($db) as $venta) {
     }
 }
 
+// Cursos ya pagados: devoluciones y contracargos hechos por fuera de Rezon
+// (y las devoluciones de cursos pedidas acá que quedaron inciertas). Si Mercado
+// Pago dice refunded o charged_back, se revoca el acceso. Sólo pregunta.
+$cursosRevisados = 0;
+$accesosRevocados = 0;
+
+foreach (OrdenesDeProductos::cursosPagadosARevisar($db) as $codigo) {
+    $r = CompraProductoHandler::revisarPagada($db, $codigo);
+
+    if ($r['revisada']) {
+        $cursosRevisados++;
+    }
+
+    $accesosRevocados += $r['revocados'];
+}
+
 // Tercera pasada: devoluciones que quedaron sin saber cómo terminaron (se
 // cortó la conexión con Mercado Pago). Sólo pregunta: nunca vuelve a pedir un
 // reembolso. Corre aunque las devoluciones estén apagadas, para no dejar sin
@@ -91,6 +107,8 @@ $resumen = [
     'revisadas'   => $revisadas,
     'acreditadas' => $acreditadas,
     'desgloses'   => $completadas,
+    'cursos_revisados'  => $cursosRevisados,
+    'accesos_revocados' => $accesosRevocados,
 ];
 
 if ($esCli) {
@@ -99,6 +117,8 @@ if ($esCli) {
         . $resumen['revisadas'] . ' revisadas, '
         . count($acreditadas) . ' acreditadas, '
         . $completadas . ' desgloses, '
+        . $cursosRevisados . ' cursos revisados, '
+        . $accesosRevocados . ' accesos revocados, '
         . $devoluciones['aprobadas'] . ' devoluciones confirmadas, '
         . $devoluciones['rechazadas'] . ' descartadas'
         . ($acreditadas ? ' (' . implode(', ', $acreditadas) . ')' : '')

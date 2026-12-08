@@ -41,7 +41,8 @@ class OrdenesDeProductos
      * Tiene que ser un link de un grupo "productos". Un digital tiene que
      * tener el archivo subido: sin archivo no hay nada que entregar. Un
      * físico (#43) vuelve con sus características y su stock
-     * (ProductosFisicos::completar). Vuelve también si está oculto: quien
+     * (ProductosFisicos::completar). Un curso, sólo si está publicado: su
+     * contenido no es un archivo. Vuelve también si está oculto: quien
      * llama decide con ProductosDigitales::aceptaPedidos().
      */
     public static function productoEnVenta($db, $linkId)
@@ -57,7 +58,8 @@ class OrdenesDeProductos
             INNER JOIN link_groups lg ON lg.id = l.group_id
             INNER JOIN digital_products dp ON dp.link_id = l.id
             WHERE l.id = ? AND lg.type = "productos"
-              AND (dp.tipo = "fisico" OR (dp.tipo = "digital" AND dp.archivo_ruta IS NOT NULL))
+              AND (dp.tipo = "fisico" OR (dp.tipo = "digital" AND dp.archivo_ruta IS NOT NULL)
+                   OR (dp.tipo = "curso" AND ' . ProductosDigitales::CURSO_PUBLICADO . '))
         ');
         $stmt->execute([(int) $linkId]);
         $fila = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -139,9 +141,13 @@ class OrdenesDeProductos
      * escribe en una transacción; si nace pagado, ahí mismo se descuenta el
      * stock, como al acreditar.
      *
+     * $extra (cursos): user_id, la cuenta que compra; cargo_mercadopago y
+     * cargo_plataforma, lo que se le sumó a quien compra (ya incluido en
+     * $total).
+     *
      * @return array{id: int, codigo: string, token: string, estado: string}
      */
-    public static function crear($db, $productoId, array $comprador, $total, $ip = null, ?array $pedido = null)
+    public static function crear($db, $productoId, array $comprador, $total, $ip = null, ?array $pedido = null, array $extra = [])
     {
         $total = round((float) $total, 2);
         $esGratis = $total <= 0;
@@ -165,6 +171,13 @@ class OrdenesDeProductos
             Cripto::cifrar($token),
             $ip === null || $ip === '' ? null : (string) $ip,
         ];
+
+        foreach (['user_id', 'cargo_mercadopago', 'cargo_plataforma'] as $columna) {
+            if (isset($extra[$columna])) {
+                $columnas[] = $columna;
+                $valores[] = $columna === 'user_id' ? (int) $extra[$columna] : round((float) $extra[$columna], 2);
+            }
+        }
 
         if ($pedido !== null) {
             $forma = isset($pedido['forma_entrega']) ? $pedido['forma_entrega'] : 'envio';
@@ -355,7 +368,8 @@ class OrdenesDeProductos
      *
      * El archivo se lee del producto en el momento: si se reemplazó, se baja
      * el actual. El token de un pedido de un físico no sirve: no hay nada que
-     * bajar, y nunca sale de la base.
+     * bajar, y nunca sale de la base. El de un curso tampoco: el curso se ve
+     * en cursos.rezon.ar con la cuenta que lo compró.
      */
     public static function pagadaPorToken($db, $token)
     {
@@ -373,7 +387,7 @@ class OrdenesDeProductos
         $stmt->execute([self::hash($token)]);
         $fila = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if ($fila === false || $fila['estado'] !== 'pagada' || ProductosFisicos::esFisico($fila)) {
+        if ($fila === false || $fila['estado'] !== 'pagada' || ProductosFisicos::esFisico($fila) || self::esCurso($fila)) {
             return null;
         }
 
@@ -485,6 +499,7 @@ class OrdenesDeProductos
                    o.creado_en, o.pagada_en, o.descargas, o.primera_descarga_en, o.ultima_descarga_en,
                    o.opciones_texto, o.cantidad, o.sin_stock, o.estado_pedido, o.entrega_fecha, o.entrega_franja,
                    o.forma_entrega, o.retiro_direccion, o.retiro_indicaciones,
+                   o.user_id, o.mp_estado, o.devuelto, o.cargo_mercadopago, o.cargo_plataforma,
                    dp.id AS producto_id, dp.link_id, dp.tipo, COALESCE(o.producto_titulo, l.text, dp.titulo) AS producto,
                    dp.borrado_en AS producto_borrado_en,
                    e.calle, e.piso_depto, e.localidad, e.provincia, e.codigo_postal, e.indicaciones,
@@ -522,8 +537,19 @@ class OrdenesDeProductos
             'link_id'             => $fila['link_id'] === null ? null : (int) $fila['link_id'],
             'producto'            => $fila['producto'],
             'producto_borrado'    => !empty($fila['producto_borrado_en']),
-            'tipo'                => isset($fila['tipo']) && $fila['tipo'] === 'fisico' ? 'fisico' : 'digital',
+            'tipo'                => isset($fila['tipo']) && in_array($fila['tipo'], ['fisico', 'curso'], true) ? $fila['tipo'] : 'digital',
         ];
+
+        if ($venta['tipo'] === 'curso') {
+            // Lo que informó Mercado Pago después de acreditarse (devolución,
+            // contracargo) y lo que pagó quien compró aparte del precio.
+            return $venta + [
+                'mp_estado'         => isset($fila['mp_estado']) ? $fila['mp_estado'] : null,
+                'devuelto'          => isset($fila['devuelto']) ? round((float) $fila['devuelto'], 2) : 0.0,
+                'cargo_mercadopago' => isset($fila['cargo_mercadopago']) ? round((float) $fila['cargo_mercadopago'], 2) : 0.0,
+                'cargo_plataforma'  => isset($fila['cargo_plataforma']) ? round((float) $fila['cargo_plataforma'], 2) : 0.0,
+            ];
+        }
 
         if ($venta['tipo'] !== 'fisico') {
             return $venta;
@@ -703,6 +729,9 @@ class OrdenesDeProductos
      * orden queda pagada igual y marcada sin_stock. Y queda Ingresado
      * (EstadosDePedidos::ingresar), con o sin stock: lo resuelve quien vende.
      *
+     * Un curso da el acceso a la cuenta que compró, también en la misma
+     * transacción (AccesosACursos::otorgarPorOrden, idempotente por orden).
+     *
      * @return array{acreditada: bool, motivo: string}
      */
     public static function acreditarPago($db, $codigo, $pagoId, $estadoMp, array $detalle = [])
@@ -725,6 +754,19 @@ class OrdenesDeProductos
                 ");
                 $stmt->execute([$codigo]);
                 $fisico = $stmt->fetch(PDO::FETCH_ASSOC);
+
+                $stmt = $db->prepare("
+                    SELECT o.id
+                    FROM product_orders o
+                    INNER JOIN digital_products dp ON dp.id = o.product_id
+                    WHERE dp.tipo = 'curso' AND o.codigo = ?
+                ");
+                $stmt->execute([$codigo]);
+                $curso = $stmt->fetchColumn();
+
+                if ($curso !== false) {
+                    $resultado['acceso'] = AccesosACursos::otorgarPorOrden($db, (int) $curso, 'compra');
+                }
 
                 if ($fisico !== false) {
                     if (!PedidosFisicos::descontarStock($db, $fisico)) {
@@ -793,6 +835,127 @@ class OrdenesDeProductos
 
         return ['acreditada' => false, 'motivo' => 'pago todavía en curso'];
     }
+
+    /** true si la fila (de digital_products, o con sus columnas) es de un curso. */
+    public static function esCurso($fila)
+    {
+        return is_array($fila) && isset($fila['tipo']) && $fila['tipo'] === 'curso';
+    }
+
+    // -------------------------------------------- devoluciones y contracargos
+
+    /** Estados de Mercado Pago de un pago ya acreditado que quitan el acceso a un curso. */
+    const REVERSOS = ['refunded' => 'devolucion', 'charged_back' => 'contracargo'];
+
+    /** Mercado Pago permite devolver hasta 180 días después; después no hay nada que mirar. */
+    const DIAS_A_REVISAR_PAGADAS = Devoluciones::DIAS_MAXIMOS;
+
+    /** Cuántas órdenes pagadas se revisan por corrida, para no castigar el cron. */
+    const LIMITE_A_REVISAR_PAGADAS = 30;
+
+    /**
+     * Lo que informa Mercado Pago de un pago que ya acreditó una orden: se
+     * anota (mp_estado, devuelto) y, si es una devolución total o un
+     * contracargo, se revoca el acceso a un curso.
+     *
+     * Sólo el pago con el que se acreditó la orden: un segundo pago con la
+     * misma referencia (alguien que pagó dos veces) y su devolución no le
+     * quitan el curso a nadie.
+     *
+     * Una devolución parcial hecha por fuera de Rezon (sigue approved, con
+     * devuelto > 0) y un reclamo abierto (in_mediation) se anotan pero no
+     * revocan: es una decisión de producto pendiente (§10 del análisis). La
+     * devolución pedida desde Rezon revoca sola (DevolucionesDeCursos).
+     *
+     * @return array{anotado: bool, revocados: int, motivo: string}
+     */
+    public static function registrarPagoPosterior($db, $codigo, $pagoId, array $pago)
+    {
+        $db->beginTransaction();
+
+        try {
+            $stmt = $db->prepare('SELECT id, estado, mp_payment_id, devuelto FROM product_orders WHERE codigo = ? FOR UPDATE');
+            $stmt->execute([(string) $codigo]);
+            $orden = $stmt->fetch(PDO::FETCH_ASSOC);
+
+            if ($orden === false || $orden['estado'] !== 'pagada') {
+                $db->rollBack();
+
+                return ['anotado' => false, 'revocados' => 0, 'motivo' => 'la orden no está pagada'];
+            }
+
+            if ((string) $orden['mp_payment_id'] !== (string) $pagoId) {
+                $db->rollBack();
+
+                return ['anotado' => false, 'revocados' => 0, 'motivo' => 'no es el pago que acreditó la orden'];
+            }
+
+            $estado = isset($pago['estado']) ? substr((string) $pago['estado'], 0, 30) : null;
+            $devuelto = round(max((float) $orden['devuelto'], isset($pago['devuelto']) ? (float) $pago['devuelto'] : 0.0), 2);
+
+            $upd = $db->prepare('UPDATE product_orders SET mp_estado = ?, devuelto = ?, mp_revisado_en = NOW() WHERE id = ?');
+            $upd->execute([$estado, $devuelto, (int) $orden['id']]);
+
+            $revocados = isset(self::REVERSOS[$estado])
+                ? AccesosACursos::revocarPorOrden($db, (int) $orden['id'], self::REVERSOS[$estado])
+                : 0;
+
+            $db->commit();
+        } catch (Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+
+            throw $e;
+        }
+
+        return [
+            'anotado'   => true,
+            'revocados' => $revocados,
+            'motivo'    => $revocados > 0 ? 'acceso revocado (' . self::REVERSOS[$estado] . ')' : 'estado del pago anotado',
+        ];
+    }
+
+    /** Anota que se revisó una orden pagada aunque no se haya podido preguntar. */
+    public static function marcarRevisada($db, $ordenId)
+    {
+        $stmt = $db->prepare('UPDATE product_orders SET mp_revisado_en = NOW() WHERE id = ?');
+        $stmt->execute([(int) $ordenId]);
+    }
+
+    /**
+     * Compras de cursos ya pagadas en las que hay que preguntarle a Mercado
+     * Pago si hubo una devolución o un contracargo hechos por fuera de Rezon
+     * (el aviso de eso puede no llegar). Como mucho una vez por día cada una,
+     * de la menos revisada a la más, sólo dentro del plazo en que Mercado Pago
+     * permite devolver y sin las ya revocadas.
+     *
+     * Antes que nada, las que tienen una devolución pedida desde Rezon que
+     * quedó sin resolver: esas se miran en cada corrida.
+     *
+     * @return string[] Códigos de orden.
+     */
+    public static function cursosPagadosARevisar($db, $limite = self::LIMITE_A_REVISAR_PAGADAS)
+    {
+        $enCurso = "EXISTS (SELECT 1 FROM product_order_refunds r WHERE r.order_id = o.id AND r.estado IN ('pendiente', 'incierta'))";
+
+        $stmt = $db->prepare("
+            SELECT o.codigo
+            FROM product_orders o
+            INNER JOIN digital_products dp ON dp.id = o.product_id AND dp.tipo = 'curso'
+            WHERE o.estado = 'pagada' AND o.total > 0 AND o.mp_payment_id IS NOT NULL
+              AND o.pagada_en >= (NOW() - INTERVAL ? DAY)
+              AND (" . $enCurso . "
+                   OR ((o.mp_estado IS NULL OR o.mp_estado NOT IN ('refunded', 'charged_back'))
+                       AND (o.mp_revisado_en IS NULL OR o.mp_revisado_en < (NOW() - INTERVAL 1 DAY))))
+            ORDER BY " . $enCurso . " DESC, o.mp_revisado_en IS NOT NULL, o.mp_revisado_en, o.id
+            LIMIT " . (int) $limite . "
+        ");
+        $stmt->execute([self::DIAS_A_REVISAR_PAGADAS]);
+
+        return array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+
 
     /**
      * Órdenes que pueden tener un pago aprobado que no llegó por aviso:

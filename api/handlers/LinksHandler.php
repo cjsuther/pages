@@ -320,11 +320,15 @@ class LinksHandler
 
             if ($esProducto) {
                 $producto = ProductosDigitales::delLink($db, $linkId);
-                $tipoActual = ProductosFisicos::esFisico($producto) ? 'fisico' : 'digital';
+                $tipoActual = $producto !== null && isset($producto['tipo']) ? $producto['tipo'] : 'digital';
 
                 // El editor manda el item entero, con su tipo: si es el mismo
                 // no pasa nada; si es otro, no se cambia (#42).
-                if ($req->has('tipo') && ProductosFisicos::tipo($req->input('tipo')) !== $tipoActual) {
+                // Un curso (que sólo nace desde el editor de cursos) también
+                // vuelve con su tipo, que tipo() no acepta para crear.
+                $tipoPedido = $req->input('tipo') === 'curso' ? 'curso' : ProductosFisicos::tipo($req->input('tipo'));
+
+                if ($req->has('tipo') && $tipoPedido !== $tipoActual) {
                     return Response::error(400, ProductosFisicos::ERROR_CAMBIO_DE_TIPO);
                 }
 

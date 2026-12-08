@@ -128,6 +128,7 @@ function EstadoCompra({ apiUrl }) {
   }
 
   const fisico = orden.tipo === 'fisico';
+  const curso = orden.tipo === 'curso';
 
   const estados = {
     pagada: {
@@ -201,7 +202,15 @@ function EstadoCompra({ apiUrl }) {
         </div>
       )}
 
-      {orden.estado === 'pagada' && !fisico && (
+      {orden.estado === 'pagada' && curso && orden.curso_url && (
+        <div className="mb-6">
+          <a href={orden.curso_url} className="inline-block bg-tinta text-white px-6 py-3 font-bold">
+            Entrar al curso
+          </a>
+        </div>
+      )}
+
+      {orden.estado === 'pagada' && !fisico && !curso && (
         token
           ? <div className="mb-6"><BotonDescarga apiUrl={apiUrl} token={token} /></div>
           : (

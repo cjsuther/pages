@@ -27,14 +27,32 @@ class Comision
      */
     const MAXIMO_PORCENTAJE = 50;
 
+    /**
+     * La comisión de Rezon.ar en cursos si config.php no define
+     * COURSE_FEE_PERCENT (decisión de Cristian, 07/12/2026). Va en el código
+     * y no sólo en config.php para que un config.php viejo no venda cursos
+     * sin comisión.
+     */
+    const CURSOS_POR_DEFECTO = 2.0;
+
     /** Porcentaje configurado, ya validado. 0 si no hay comisión. */
     public static function porcentaje()
     {
-        if (!defined('PLATFORM_FEE_PERCENT')) {
-            return 0.0;
-        }
+        return self::validado(defined('PLATFORM_FEE_PERCENT') ? PLATFORM_FEE_PERCENT : 0);
+    }
 
-        $porcentaje = (float) PLATFORM_FEE_PERCENT;
+    /**
+     * El porcentaje de los cursos (COURSE_FEE_PERCENT), distinto del de
+     * entradas y demás productos. Con el mismo tope de seguridad.
+     */
+    public static function porcentajeDeCursos()
+    {
+        return self::validado(defined('COURSE_FEE_PERCENT') ? COURSE_FEE_PERCENT : self::CURSOS_POR_DEFECTO);
+    }
+
+    private static function validado($valor)
+    {
+        $porcentaje = is_numeric($valor) ? (float) $valor : 0.0;
 
         if ($porcentaje <= 0) {
             return 0.0;
@@ -55,16 +73,20 @@ class Comision
      * Se redondea a dos decimales hacia abajo: si el redondeo se fuera para
      * arriba, la suma de comisión y lo que recibe el dueño podría superar el
      * total y Mercado Pago rechazaría la preferencia.
+     *
+     * @param float|null $porcentaje null = el general (PLATFORM_FEE_PERCENT);
+     *                               los cursos pasan porcentajeDeCursos().
      */
-    public static function sobre($total)
+    public static function sobre($total, $porcentaje = null)
     {
         $total = (float) $total;
+        $porcentaje = $porcentaje === null ? self::porcentaje() : self::validado($porcentaje);
 
-        if ($total <= 0 || !self::activa()) {
+        if ($total <= 0 || $porcentaje <= 0) {
             return 0.0;
         }
 
-        $comision = floor($total * self::porcentaje()) / 100;
+        $comision = floor($total * $porcentaje) / 100;
 
         // Nunca puede quedarse con todo: al dueño le tiene que llegar algo.
         return min($comision, round($total * self::MAXIMO_PORCENTAJE / 100, 2));

@@ -1,0 +1,192 @@
+<?php
+
+/**
+ * La API de cursos.rezon.ar para el alumno: mis cursos, el temario de un
+ * curso, una lección y el progreso.
+ *
+ * Sólo acepta el token OAuth emitido para cursos (Request::usuarioDeCursos):
+ * ni el JWT de rezon.ar ni un token del MCP. Todo lo que se ve de una
+ * lección (el video, el texto) pasa por el acceso vigente
+ * (AccesosACursos::vigente): sin acceso, sólo las lecciones de vista previa.
+ *
+ * Quien administra la página del curso lo ve entero aunque no lo haya
+ * comprado, también en borrador: es como prueba lo que va a ver el alumno.
+ */
+class CursosHandler
+{
+    const NO_ENCONTRADO = 'Curso no encontrado';
+
+    const SIN_ACCESO = 'Para ver esta lección tenés que tener el curso.';
+
+    /** GET: los cursos que la persona puede ver ahora. */
+    public static function misCursos($db, Request $req)
+    {
+        if ($req->method !== 'GET') {
+            return Response::methodNotAllowed();
+        }
+
+        $usuario = $req->usuarioDeCursos($db);
+
+        if ($usuario === null) {
+            return Response::unauthorized();
+        }
+
+        return Response::ok(['cursos' => AccesosACursos::misCursos($db, (int) $usuario['user_id'])]);
+    }
+
+    /**
+     * GET ?slug=: el curso, su temario (sin videos ni textos), el acceso
+     * (null si no lo tiene) y el progreso de cada lección.
+     *
+     * Un curso que no está publicado sólo lo ve quien lo tiene o quien lo
+     * administra; para el resto no existe.
+     */
+    public static function curso($db, Request $req)
+    {
+        if ($req->method !== 'GET') {
+            return Response::methodNotAllowed();
+        }
+
+        $usuario = $req->usuarioDeCursos($db);
+
+        if ($usuario === null) {
+            return Response::unauthorized();
+        }
+
+        $userId = (int) $usuario['user_id'];
+        $curso = Cursos::porSlug($db, $req->param('slug'));
+
+        if ($curso === null) {
+            return Response::notFound(self::NO_ENCONTRADO);
+        }
+
+        $acceso = AccesosACursos::vigente($db, $userId, $curso['id']);
+        $esCreador = self::esCreador($db, $curso, $userId);
+
+        if ($curso['estado'] !== 'publicado' && $acceso === null && !$esCreador) {
+            return Response::notFound(self::NO_ENCONTRADO);
+        }
+
+        $progreso = ProgresoDeCursos::delCurso($db, $userId, $curso['id']);
+        $modulos = array_map(function ($m) use ($progreso) {
+            $m['lecciones'] = array_map(function ($l) use ($progreso) {
+                $id = (int) $l['id'];
+
+                return Cursos::leccionEnElIndice($l) + [
+                    'segundos_vistos' => isset($progreso[$id]) ? $progreso[$id]['segundos_vistos'] : 0,
+                    'completada'      => isset($progreso[$id]) && $progreso[$id]['completada'],
+                ];
+            }, $m['lecciones']);
+
+            return $m;
+        }, Cursos::temario($db, $curso['id']));
+
+        return Response::ok([
+            'curso' => [
+                'id'          => (int) $curso['id'],
+                'slug'        => $curso['slug'],
+                'titulo'      => $curso['titulo'],
+                'descripcion' => $curso['descripcion'],
+                'portada_url' => $curso['portada_url'],
+                'estado'      => $curso['estado'],
+                'acceso_dias' => $curso['acceso_dias'] === null ? null : (int) $curso['acceso_dias'],
+            ],
+            'acceso'   => $acceso,
+            'creador'  => $esCreador,
+            'modulos'  => $modulos,
+        ]);
+    }
+
+    /**
+     * GET ?id=: una lección entera (video, texto), si la persona la puede
+     * ver: con acceso vigente, siendo de vista previa (en un curso
+     * publicado), o administrando la página. Si no, 403.
+     */
+    public static function leccion($db, Request $req)
+    {
+        if ($req->method !== 'GET') {
+            return Response::methodNotAllowed();
+        }
+
+        $usuario = $req->usuarioDeCursos($db);
+
+        if ($usuario === null) {
+            return Response::unauthorized();
+        }
+
+        $userId = (int) $usuario['user_id'];
+        $leccion = is_numeric($req->param('id')) ? Cursos::leccion($db, (int) $req->param('id')) : null;
+
+        if ($leccion === null) {
+            return Response::notFound('Lección no encontrada');
+        }
+
+        $curso = ['id' => $leccion['course_id'], 'page_id' => $leccion['page_id']];
+        $acceso = AccesosACursos::vigente($db, $userId, $leccion['course_id']);
+        $esCreador = self::esCreador($db, $curso, $userId);
+        $publicado = $leccion['curso_estado'] === 'publicado';
+
+        if ($acceso === null && !$esCreador) {
+            if (!$publicado) {
+                return Response::notFound('Lección no encontrada');
+            }
+
+            if (empty($leccion['vista_previa'])) {
+                return Response::error(403, self::SIN_ACCESO);
+            }
+        }
+
+        $progreso = ProgresoDeCursos::delCurso($db, $userId, $leccion['course_id']);
+        $id = (int) $leccion['id'];
+
+        return Response::ok(['leccion' => Cursos::leccionCompleta($leccion) + [
+            'segundos_vistos' => isset($progreso[$id]) ? $progreso[$id]['segundos_vistos'] : 0,
+            'completada'      => isset($progreso[$id]) && $progreso[$id]['completada'],
+        ]]);
+    }
+
+    /**
+     * POST {leccion_id, segundos?, completada?}: anota el avance. Sólo con el
+     * acceso vigente: una vista previa no deja progreso.
+     */
+    public static function progreso($db, Request $req)
+    {
+        if ($req->method !== 'POST') {
+            return Response::methodNotAllowed();
+        }
+
+        $usuario = $req->usuarioDeCursos($db);
+
+        if ($usuario === null) {
+            return Response::unauthorized();
+        }
+
+        $userId = (int) $usuario['user_id'];
+        $leccionId = $req->input('leccion_id');
+        $segundos = $req->input('segundos', 0);
+
+        if (!is_numeric($leccionId) || !is_numeric($segundos) || (int) $segundos < 0) {
+            return Response::error(400, 'leccion_id y segundos tienen que ser números.');
+        }
+
+        $leccion = Cursos::leccion($db, (int) $leccionId);
+
+        if ($leccion === null) {
+            return Response::notFound('Lección no encontrada');
+        }
+
+        if (AccesosACursos::vigente($db, $userId, $leccion['course_id']) === null) {
+            return Response::error(403, self::SIN_ACCESO);
+        }
+
+        $completada = $req->input('completada') === true || $req->input('completada') === 1 || $req->input('completada') === '1';
+        ProgresoDeCursos::marcar($db, $userId, $leccion['id'], (int) $segundos, $completada);
+
+        return Response::ok(['avance' => ProgresoDeCursos::avance($db, $userId, $leccion['course_id'])]);
+    }
+
+    private static function esCreador($db, array $curso, $userId)
+    {
+        return $curso['page_id'] !== null && PageAccess::canManage($db, (int) $curso['page_id'], $userId);
+    }
+}

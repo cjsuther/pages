@@ -40,12 +40,20 @@ class ProductosDigitales
     /**
      * Lo que tiene que cumplir un producto para mostrarse en la página pública
      * y aceptar pedidos: con link (no borrado), no oculto y, si es digital,
-     * con archivo. Un físico no tiene archivo (#42).
+     * con archivo. Un físico no tiene archivo (#42); un curso tampoco, pero
+     * tiene que estar publicado.
      *
      * Sobre el alias dp de digital_products. La página pública (parte 3 de
      * #18) filtra con esto, o con publicosDelGrupo().
      */
-    const CONDICION_EN_VENTA = 'dp.link_id IS NOT NULL AND dp.borrado_en IS NULL AND dp.oculto = 0 AND (dp.tipo = \'fisico\' OR dp.archivo_ruta IS NOT NULL)';
+    const CONDICION_EN_VENTA = 'dp.link_id IS NOT NULL AND dp.borrado_en IS NULL AND dp.oculto = 0 AND (dp.tipo = \'fisico\' OR (dp.tipo = \'digital\' AND dp.archivo_ruta IS NOT NULL) OR (dp.tipo = \'curso\' AND ' . self::CURSO_PUBLICADO . '))';
+
+    /**
+     * Un curso se vende sólo publicado: el producto existe desde que se crea
+     * el curso (borrador), pero no tiene archivo y no se puede comprar hasta
+     * que el creador lo publica. Sobre el alias dp.
+     */
+    const CURSO_PUBLICADO = 'EXISTS (SELECT 1 FROM courses c_pub WHERE c_pub.product_id = dp.id AND c_pub.estado = \'publicado\' AND c_pub.borrado_en IS NULL)';
 
     const MENSAJE_NO_DISPONIBLE = 'Este producto ya no está disponible.';
 

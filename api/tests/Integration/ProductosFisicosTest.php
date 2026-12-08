@@ -86,7 +86,8 @@ class ProductosFisicosTest extends IntegracionTestCase
             $columnas[$c['COLUMN_NAME']] = $c;
         }
 
-        $this->assertSame("enum('digital','fisico')", $columnas['tipo']['COLUMN_TYPE']);
+        // migration_cursos.sql le suma 'curso' al final.
+        $this->assertSame("enum('digital','fisico','curso')", $columnas['tipo']['COLUMN_TYPE']);
         $this->assertSame("'digital'", $columnas['tipo']['COLUMN_DEFAULT']);
         $this->assertSame('decimal(12,2)', $columnas['costo_envio']['COLUMN_TYPE']);
         $this->assertSame('NO', $columnas['costo_envio']['IS_NULLABLE']);

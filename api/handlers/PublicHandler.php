@@ -139,7 +139,7 @@ class PublicHandler
         $producto['id'] = (int) $producto['id'];
         $producto['precio'] = round((float) $producto['precio'], 2);
         $producto['archivo_bytes'] = $producto['archivo_bytes'] === null ? null : (int) $producto['archivo_bytes'];
-        $producto['tipo'] = ProductosFisicos::esFisico($fila) ? 'fisico' : 'digital';
+        $producto['tipo'] = ProductosFisicos::esFisico($fila) ? 'fisico' : (OrdenesDeProductos::esCurso($fila) ? 'curso' : 'digital');
 
         if ($producto['tipo'] === 'fisico') {
             $producto += self::loDeUnFisico($fila);
