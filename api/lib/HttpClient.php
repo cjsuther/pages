@@ -20,13 +20,29 @@ class HttpClient
     const TIMEOUT = 30;
     const TIMEOUT_CONEXION = 10;
 
+    /** @var int */
+    private $timeout;
+
+    /** @var int */
+    private $timeoutConexion;
+
+    /**
+     * Los topes se pueden achicar para llamadas que no valen una espera larga
+     * (la verificación de un video al guardar una lección: Videos::TIMEOUT).
+     */
+    public function __construct($timeout = self::TIMEOUT, $timeoutConexion = self::TIMEOUT_CONEXION)
+    {
+        $this->timeout = (int) $timeout;
+        $this->timeoutConexion = (int) $timeoutConexion;
+    }
+
     /**
      * @return array{status: int, body: string}
      */
     public function post($url, array $fields)
     {
         $ch = curl_init($url);
-        self::conTopes($ch);
+        $this->conTopes($ch);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
@@ -47,7 +63,7 @@ class HttpClient
     public function postJson($url, $body, array $headers = [])
     {
         $ch = curl_init($url);
-        self::conTopes($ch);
+        $this->conTopes($ch);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_POST, true);
         curl_setopt($ch, CURLOPT_POSTFIELDS, self::json($body));
@@ -66,7 +82,7 @@ class HttpClient
     public function get($url, array $headers = [])
     {
         $ch = curl_init($url);
-        self::conTopes($ch);
+        $this->conTopes($ch);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 
         if (!empty($headers)) {
@@ -91,9 +107,9 @@ class HttpClient
         return json_encode($body, JSON_UNESCAPED_UNICODE);
     }
 
-    private static function conTopes($ch)
+    private function conTopes($ch)
     {
-        curl_setopt($ch, CURLOPT_TIMEOUT, self::TIMEOUT);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, self::TIMEOUT_CONEXION);
+        curl_setopt($ch, CURLOPT_TIMEOUT, $this->timeout);
+        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $this->timeoutConexion);
     }
 }
