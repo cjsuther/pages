@@ -30,10 +30,36 @@ Options -Indexes
   #   frame-src   sólo los reproductores de YouTube y Vimeo.
   #   connect-src la API de rezon.ar.
   #   img-src     portadas subidas a rezon.ar y miniaturas de YouTube y Vimeo.
-  # El editor (fase 3) ya carga las dos APIs; al sumar el reproductor del
-  # alumno (fase 4), probar antes con
-  # Content-Security-Policy-Report-Only por si la IFrame API pide otro host.
+  # Esta es la política que se aplica (la de la fase 3, con la que anda el
+  # editor). La de la fase 4, más cerrada, va abajo en Report-Only.
   Header always set Content-Security-Policy "default-src 'none'; script-src 'self' https://www.youtube.com https://player.vimeo.com; style-src 'self'; img-src 'self' data: https://rezon.ar https://i.ytimg.com https://i.vimeocdn.com; font-src 'self'; connect-src 'self' https://rezon.ar; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests"
+
+  # ------------------------------------------------ CSP nueva (Report-Only)
+  #
+  # La política para el reproductor del alumno (fase 4, docs/ANALISIS-CURSOS.md
+  # §6.3). El navegador NO la aplica: sólo avisa en la consola (DevTools →
+  # Console, "[Report Only] Refused to …") lo que habría bloqueado. Cambios
+  # respecto de la de arriba:
+  #   frame-src   sin https://www.youtube.com: la app siempre arma el iframe
+  #               con www.youtube-nocookie.com (src/video/videos.js), también
+  #               en el editor.
+  #   img-src     sin data: (el build no tiene imágenes en línea).
+  #   upgrade-insecure-requests no va: en Report-Only se ignora.
+  # script-src sigue con www.youtube.com (la IFrame API y el
+  # www-widgetapi.js que carga, del mismo host) y player.vimeo.com (player.js).
+  #
+  # Cómo pasarla a enforce, cuando un par de días de uso real (alumnos
+  # mirando videos de YouTube y de Vimeo, el editor probando links) no dejen
+  # avisos "[Report Only]" en la consola:
+  #   1. Copiar el valor de esta línea al Content-Security-Policy de arriba,
+  #      sumándole al final "; upgrade-insecure-requests".
+  #   2. Borrar esta línea Header ... Report-Only (y este comentario).
+  #   3. Actualizar cursos/tests/publicacion.test.js (el test de frame-src y
+  #      el de Report-Only) y desplegar.
+  # Si aparece un aviso de un host que hace falta (p. ej. otro host de
+  # YouTube), se suma acá, se vuelve a probar en Report-Only, y recién después
+  # se pasa a enforce.
+  Header always set Content-Security-Policy-Report-Only "default-src 'none'; script-src 'self' https://www.youtube.com https://player.vimeo.com; style-src 'self'; img-src 'self' https://rezon.ar https://i.ytimg.com https://i.vimeocdn.com; font-src 'self'; connect-src 'self' https://rezon.ar; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"
 
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "DENY"
