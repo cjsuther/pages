@@ -69,7 +69,7 @@ describe('entrar al editor', () => {
 
     abrir('/auth/vuelta?code=abc&state=e1');
 
-    expect(await screen.findByRole('heading', { name: 'Mis cursos' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Cursos que das' })).toBeInTheDocument();
     expect(screen.getByText(/necesitás una página/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Salir' })).toBeInTheDocument();
   });

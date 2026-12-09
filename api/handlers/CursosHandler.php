@@ -154,6 +154,7 @@ class CursosHandler
             'segundos_vistos' => isset($progreso[$id]) ? $progreso[$id]['segundos_vistos'] : 0,
             'completada'      => isset($progreso[$id]) && $progreso[$id]['completada'],
             'materiales'      => $materiales,
+            'curso_slug'      => $leccion['curso_slug'],
         ]]);
     }
 

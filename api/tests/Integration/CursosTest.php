@@ -572,6 +572,7 @@ class CursosTest extends IntegracionTestCase
 
         $leccion = CursosHandler::leccion($this->db, $this->enCursos($token, 'GET', ['id' => $curso['leccion']]));
         $this->assertSame(['acordes.pdf'], array_column($leccion->body['leccion']['materiales'], 'nombre'));
+        $this->assertSame($curso['slug'], $leccion->body['leccion']['curso_slug']);
     }
 
     public function testUnCursoOcultoNoOfreceComprarlo()

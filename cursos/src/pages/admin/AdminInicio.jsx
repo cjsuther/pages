@@ -12,7 +12,7 @@ const ESTADOS = { borrador: 'Borrador', publicado: 'Publicado', archivado: 'Arch
  * Cualquier página puede tener cursos (decisión del 07/12/2026).
  */
 function AdminInicio() {
-  useTitulo('Mis cursos');
+  useTitulo('Cursos que das');
   const navigate = useNavigate();
   const [paginas, setPaginas] = useState(null);
   const [cursos, setCursos] = useState({});
@@ -72,7 +72,7 @@ function AdminInicio() {
   return (
     <div className="space-y-10">
       <header>
-        <h1 className="text-3xl font-bold text-tinta">Mis cursos</h1>
+        <h1 className="text-3xl font-bold text-tinta">Cursos que das</h1>
         <p className="mt-2 text-tinta-media">Armá tus cursos en módulos y lecciones, con los videos de tu cuenta de YouTube o Vimeo.</p>
       </header>
 

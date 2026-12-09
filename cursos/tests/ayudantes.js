@@ -105,3 +105,43 @@ export function cursoDePrueba(cambios = {}) {
     ],
   };
 }
+
+/** Un YT.Player de mentira con posición y estado que maneja el test. */
+export function simularYouTube({ duracion = 600 } = {}) {
+  const players = [];
+  window.YT = {
+    PlayerState: { ENDED: 0, PLAYING: 1, PAUSED: 2 },
+    Player: vi.fn(function Player(elemento, opciones) {
+      this.elemento = elemento;
+      this.eventos = opciones.events;
+      this.tiempo = 0;
+      this.getCurrentTime = () => this.tiempo;
+      this.getDuration = () => duracion;
+      this.pauseVideo = vi.fn();
+      this.seekTo = vi.fn((t) => { this.tiempo = t; });
+      players.push(this);
+    }),
+  };
+
+  return players;
+}
+
+/** El Player SDK de Vimeo de mentira. */
+export function simularVimeo({ duracion = 600, listo = Promise.resolve() } = {}) {
+  const players = [];
+  window.Vimeo = {
+    Player: vi.fn(function Player(elemento) {
+      this.elemento = elemento;
+      this.eventos = {};
+      this.on = (nombre, fn) => { this.eventos[nombre] = fn; };
+      this.ready = () => listo;
+      this.getDuration = () => (duracion instanceof Error ? Promise.reject(duracion) : Promise.resolve(duracion));
+      this.getCurrentTime = vi.fn(() => Promise.resolve(42));
+      this.setCurrentTime = vi.fn(() => Promise.resolve());
+      this.pause = vi.fn(() => Promise.resolve());
+      players.push(this);
+    }),
+  };
+
+  return players;
+}

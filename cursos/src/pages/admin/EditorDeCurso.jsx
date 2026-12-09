@@ -120,7 +120,7 @@ function EditorDeCurso() {
     <div className="space-y-8">
       <Link to="/admin" className="inline-flex items-center gap-1 text-sm font-semibold text-tinta-media hover:text-verde-oscuro">
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-        Mis cursos
+        Cursos que das
       </Link>
 
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
