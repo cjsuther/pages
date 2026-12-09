@@ -24,14 +24,16 @@ Options -Indexes
   # CSP estricta (docs/ANALISIS-CURSOS.md §1.3 C y §6.3). La app va a mostrar
   # textos cargados por creadores: si alguno logra colar HTML, el navegador
   # no ejecuta nada que no venga de este dominio.
-  #   script-src  sólo el bundle propio y la IFrame API de YouTube. Nada en
+  #   script-src  sólo el bundle propio, la IFrame API de YouTube y el Player
+  #               SDK de Vimeo (player.js, sin npm). Nada en
   #               línea ni eval (el build no los necesita: assetsInlineLimit 0).
   #   frame-src   sólo los reproductores de YouTube y Vimeo.
   #   connect-src la API de rezon.ar.
   #   img-src     portadas subidas a rezon.ar y miniaturas de YouTube y Vimeo.
-  # Al sumar el reproductor (fase 4), probar antes con
+  # El editor (fase 3) ya carga las dos APIs; al sumar el reproductor del
+  # alumno (fase 4), probar antes con
   # Content-Security-Policy-Report-Only por si la IFrame API pide otro host.
-  Header always set Content-Security-Policy "default-src 'none'; script-src 'self' https://www.youtube.com; style-src 'self'; img-src 'self' data: https://rezon.ar https://i.ytimg.com https://i.vimeocdn.com; font-src 'self'; connect-src 'self' https://rezon.ar; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests"
+  Header always set Content-Security-Policy "default-src 'none'; script-src 'self' https://www.youtube.com https://player.vimeo.com; style-src 'self'; img-src 'self' data: https://rezon.ar https://i.ytimg.com https://i.vimeocdn.com; font-src 'self'; connect-src 'self' https://rezon.ar; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://player.vimeo.com; manifest-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; upgrade-insecure-requests"
 
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "DENY"

@@ -1,0 +1,531 @@
+import React from 'react';
+import { vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import App from '../src/App';
+import { navegador } from '../src/auth/sesion';
+import { conSesion, cuerpoDe, cursoDePrueba, reiniciar, simularApi } from './ayudantes';
+
+beforeEach(reiniciar);
+
+function abrir(ruta) {
+  return render(
+    <MemoryRouter initialEntries={[ruta]}>
+      <App />
+    </MemoryRouter>
+  );
+}
+
+function ultimo(pedidos, clave) {
+  return [...pedidos].reverse().find((p) => p.clave === clave);
+}
+
+/** Un YT.Player de mentira (la prueba del video en el editor). */
+function simularYouTube() {
+  const players = [];
+  window.YT = {
+    PlayerState: { PLAYING: 1 },
+    Player: vi.fn(function Player(elemento, opciones) {
+      this.eventos = opciones.events;
+      this.getDuration = () => 212;
+      players.push(this);
+    }),
+  };
+
+  return players;
+}
+
+function simularVimeo() {
+  const players = [];
+  window.Vimeo = {
+    Player: vi.fn(function Player() {
+      this.eventos = {};
+      this.on = (nombre, fn) => { this.eventos[nombre] = fn; };
+      this.getDuration = () => Promise.resolve(754);
+      this.ready = () => Promise.resolve();
+      players.push(this);
+    }),
+  };
+
+  return players;
+}
+
+// ================================================================== sesión
+
+describe('entrar al editor', () => {
+  it('sin sesión pide entrar con rezon.ar y vuelve al mismo lugar', async () => {
+    const ir = vi.spyOn(navegador, 'ir').mockImplementation(() => {});
+
+    abrir('/admin/cursos/3');
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar con Rezon.ar' }));
+
+    await waitFor(() => expect(ir).toHaveBeenCalled());
+    expect(JSON.parse(sessionStorage.getItem('cursos.pedido-de-entrada')).volverA).toBe('/admin/cursos/3');
+  });
+
+  it('la vuelta del SSO canjea el código y sigue al editor', async () => {
+    sessionStorage.setItem('cursos.pedido-de-entrada', JSON.stringify({ verificador: 'v', estado: 'e1', volverA: '/admin' }));
+    simularApi({ 'GET cursos/admin/paginas.php': { body: { paginas: [] } } });
+
+    abrir('/auth/vuelta?code=abc&state=e1');
+
+    expect(await screen.findByRole('heading', { name: 'Mis cursos' })).toBeInTheDocument();
+    expect(screen.getByText(/necesitás una página/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Salir' })).toBeInTheDocument();
+  });
+
+  it('si la vuelta no sirve, lo dice y deja probar de nuevo', async () => {
+    const ir = vi.spyOn(navegador, 'ir').mockImplementation(() => {});
+
+    abrir('/auth/vuelta?code=abc&state=otro');
+
+    expect(await screen.findByRole('heading', { name: 'No pudimos entrar' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Probar de nuevo' }));
+    await waitFor(() => expect(ir).toHaveBeenCalled());
+  });
+
+  it('salir revoca la sesión y vuelve a pedir entrar', async () => {
+    conSesion();
+    const pedidos = simularApi({ 'GET cursos/admin/paginas.php': { body: { paginas: [] } } });
+
+    abrir('/admin');
+    fireEvent.click(await screen.findByRole('button', { name: 'Salir' }));
+
+    expect(await screen.findByRole('button', { name: 'Entrar con Rezon.ar' })).toBeInTheDocument();
+    expect(pedidos.some((p) => p.clave === 'POST oauth/revocar.php')).toBe(true);
+  });
+
+  it('el inicio lleva al editor', () => {
+    abrir('/');
+
+    expect(screen.getByRole('link', { name: 'Armá el tuyo' })).toHaveAttribute('href', '/admin');
+  });
+});
+
+// ============================================================ mis cursos
+
+describe('/admin', () => {
+  it('lista las páginas con sus cursos y crea uno nuevo', async () => {
+    conSesion();
+    const pedidos = simularApi({
+      'GET cursos/admin/paginas.php': { body: { paginas: [{ id: 5, titulo: 'La Sala', url_slug: 'la-sala', cursos: 1 }, { id: 6, titulo: 'Otra', url_slug: 'otra', cursos: 0 }] } },
+      'GET cursos/admin/cursos.php': (url) => (url.searchParams.get('page_id') === '5'
+        ? { body: { cursos: [{ id: 3, titulo: 'Guitarra desde cero', estado: 'publicado', precio: 10000 }] } }
+        : url.searchParams.get('page_id') === '6'
+          ? { body: { cursos: [] } }
+          : { body: cursoDePrueba({ curso: { id: 9, titulo: 'Canto' } }) }),
+      'POST cursos/admin/cursos.php': { status: 201, body: cursoDePrueba({ curso: { id: 9, titulo: 'Canto' } }) },
+    });
+
+    abrir('/admin');
+
+    const curso = await screen.findByRole('link', { name: /Guitarra desde cero/ });
+    expect(curso).toHaveAttribute('href', '/admin/cursos/3');
+    expect(curso).toHaveTextContent('Publicado · $ 10.000');
+    expect(await screen.findByText('Todavía no tiene cursos.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Página'), { target: { value: '6' } });
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Canto' } });
+    fireEvent.change(screen.getByLabelText('Precio (vacío = gratis)'), { target: { value: '5000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear curso' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Canto' })).toBeInTheDocument();
+    expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/cursos.php'))).toEqual({ page_id: 6, titulo: 'Canto', precio: '5000' });
+  });
+
+  it('muestra el error al crear', async () => {
+    conSesion();
+    simularApi({
+      'GET cursos/admin/paginas.php': { body: { paginas: [{ id: 5, titulo: 'La Sala', url_slug: 'la-sala', cursos: 0 }] } },
+      'GET cursos/admin/cursos.php': { body: { cursos: [] } },
+      'POST cursos/admin/cursos.php': { status: 400, body: { error: 'El precio tiene que ser un número igual o mayor que 0.' } },
+    });
+
+    abrir('/admin');
+    fireEvent.change(await screen.findByLabelText('Título'), { target: { value: 'Canto' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear curso' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('El precio tiene que ser');
+  });
+
+  it('si no puede cargar las páginas lo dice', async () => {
+    conSesion();
+    simularApi({ 'GET cursos/admin/paginas.php': { status: 500, body: { error: 'Error interno' } } });
+
+    abrir('/admin');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Error interno');
+  });
+});
+
+// ============================================================== el editor
+
+function editor(rutas = {}, datos = cursoDePrueba()) {
+  conSesion();
+  const pedidos = simularApi({
+    'GET cursos/admin/cursos.php': { body: datos },
+    'GET cursos/admin/materiales.php': { body: { materiales: [] } },
+    'GET cursos/admin/alumnos.php': { body: { alumnos: [] } },
+    ...rutas,
+  });
+  abrir('/admin/cursos/3');
+
+  return pedidos;
+}
+
+describe('/admin/cursos/:id', () => {
+  it('muestra el curso con su temario y el estado de cada video', async () => {
+    editor();
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Guitarra desde cero' })).toBeInTheDocument();
+    expect(document.title).toBe('Editar Guitarra desde cero · Cursos de Rezon.ar');
+    const modulo = screen.getByRole('region', { name: 'Módulo Primeros acordes' });
+    expect(within(modulo).getByText('La mano izquierda')).toBeInTheDocument();
+    expect(within(modulo).getByText('Se ve bien')).toBeInTheDocument();
+    expect(within(modulo).getByText('12:34')).toBeInTheDocument();
+    expect(within(modulo).getByText('Vista previa')).toBeInTheDocument();
+  });
+
+  it('un curso ajeno o inexistente', async () => {
+    editor({ 'GET cursos/admin/cursos.php': { status: 404, body: { error: 'Curso no encontrado' } } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Curso no encontrado');
+    expect(screen.getByRole('link', { name: 'Volver a mis cursos' })).toHaveAttribute('href', '/admin');
+  });
+
+  it('guarda los datos del curso', async () => {
+    const pedidos = editor({
+      'PUT cursos/admin/cursos.php': { body: cursoDePrueba({ curso: { titulo: 'Guitarra para todos', acceso_dias: 365 } }) },
+    });
+
+    fireEvent.change(await screen.findByLabelText('Título'), { target: { value: 'Guitarra para todos' } });
+    fireEvent.change(screen.getByLabelText('Días de acceso (vacío = para siempre)'), { target: { value: '365' } });
+    fireEvent.click(screen.getByLabelText(/las paga quien compra/));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar datos' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Guardado.');
+    expect(screen.getByRole('heading', { level: 1, name: 'Guitarra para todos' })).toBeInTheDocument();
+    const cuerpo = cuerpoDe(ultimo(pedidos, 'PUT cursos/admin/cursos.php'));
+    expect(cuerpo).toMatchObject({ titulo: 'Guitarra para todos', acceso_dias: '365', cargos_al_comprador: true, precio: '10000' });
+  });
+
+  it('un error al guardar los datos se muestra', async () => {
+    editor({ 'PUT cursos/admin/cursos.php': { status: 409, body: { error: 'Ya hay un curso con esa dirección.' } } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Guardar datos' }));
+
+    expect(await screen.findByText('Ya hay un curso con esa dirección.')).toBeInTheDocument();
+  });
+
+  it('publica y despublica', async () => {
+    const pedidos = editor({
+      'POST cursos/admin/publicar.php': (url, opciones) => ({
+        body: cursoDePrueba({ curso: { estado: JSON.parse(opciones.body).estado } }),
+      }),
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+    expect(await screen.findByRole('button', { name: 'Despublicar' })).toBeInTheDocument();
+    expect(screen.getByText('https://cursos.rezon.ar/c/guitarra')).toBeInTheDocument();
+    expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/publicar.php'))).toEqual({ id: 3, estado: 'publicado' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Despublicar' }));
+    expect(await screen.findByRole('button', { name: 'Publicar' })).toBeInTheDocument();
+    expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/publicar.php'))).toEqual({ id: 3, estado: 'borrador' });
+  });
+
+  it('si no se puede publicar, dice por qué', async () => {
+    editor({ 'POST cursos/admin/publicar.php': { status: 409, body: { error: 'El curso tiene que tener al menos una lección para publicarse.' } } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('al menos una lección');
+  });
+});
+
+describe('módulos y lecciones', () => {
+  const dosModulos = () => cursoDePrueba({
+    modulos: [
+      { id: 8, titulo: 'Uno', orden: 0, lecciones: [] },
+      { id: 9, titulo: 'Dos', orden: 1, lecciones: [] },
+    ],
+  });
+
+  it('agrega, renombra, mueve y borra módulos', async () => {
+    const vacio = cursoDePrueba({ modulos: [] });
+    const pedidos = editor({
+      'POST cursos/admin/modulos.php': { status: 201, body: { id: 8, ...dosModulos() } },
+      'PUT cursos/admin/modulos.php': { body: dosModulos() },
+      'DELETE cursos/admin/modulos.php': { body: vacio },
+    }, vacio);
+
+    expect(await screen.findByText(/Empezá por un módulo/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Título del nuevo módulo'), { target: { value: 'Uno' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Agregar módulo' }));
+    expect(await screen.findByRole('region', { name: 'Módulo Uno' })).toBeInTheDocument();
+    expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/modulos.php'))).toEqual({ course_id: 3, titulo: 'Uno' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Renombrar Dos' }));
+    fireEvent.change(screen.getByLabelText('Nuevo nombre del módulo'), { target: { value: 'Segundo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(cuerpoDe(ultimo(pedidos, 'PUT cursos/admin/modulos.php'))).toEqual({ titulo: 'Segundo' }));
+    expect(ultimo(pedidos, 'PUT cursos/admin/modulos.php').url.searchParams.get('id')).toBe('9');
+
+    expect(screen.getByRole('button', { name: 'Subir Uno' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Bajar Dos' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Bajar Uno' }));
+    await waitFor(() => {
+      const ordenes = pedidos.filter((p) => p.clave === 'PUT cursos/admin/modulos.php' && cuerpoDe(p).orden !== undefined);
+      expect(ordenes.map((p) => [p.url.searchParams.get('id'), cuerpoDe(p).orden])).toEqual([['9', 0], ['8', 1]]);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar Uno' }));
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar Uno' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, borrar' }));
+    expect(await screen.findByText(/Empezá por un módulo/)).toBeInTheDocument();
+    expect(ultimo(pedidos, 'DELETE cursos/admin/modulos.php').url.searchParams.get('id')).toBe('8');
+  });
+
+  it('un error de la API se muestra arriba del temario', async () => {
+    editor({ 'DELETE cursos/admin/lecciones.php': { status: 404, body: { error: 'Lección no encontrada' } } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Borrar Lectura' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, borrar' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Lección no encontrada');
+  });
+
+  it('mueve lecciones dentro del módulo', async () => {
+    const pedidos = editor({ 'PUT cursos/admin/lecciones.php': { body: cursoDePrueba() } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Subir Lectura' }));
+
+    await waitFor(() => {
+      const ordenes = pedidos.filter((p) => p.clave === 'PUT cursos/admin/lecciones.php');
+      expect(ordenes.map((p) => [p.url.searchParams.get('id'), cuerpoDe(p).orden])).toEqual([['22', 0], ['21', 1]]);
+    });
+  });
+
+  it('agrega una lección de video: prueba el link, lo ve andar y lo guarda probado', async () => {
+    const players = simularYouTube();
+    const conNueva = cursoDePrueba();
+    conNueva.modulos[0].lecciones.push({
+      id: 30, titulo: 'Clase de muestra', tipo: 'video', orden: 2, vista_previa: false, duracion_seg: null, contenido: '',
+      video: { proveedor: 'youtube', id: 'dQw4w9WgXcQ', hash: null, estado: 'sin_verificar', url: 'https://youtu.be/dQw4w9WgXcQ', error: 'sin_respuesta', mensaje: 'No pudimos comprobar' },
+    });
+    const pedidos = editor({
+      'POST cursos/admin/verificar-video.php': {
+        body: {
+          video: { proveedor: 'youtube', id: 'dQw4w9WgXcQ', hash: null, url: 'https://youtu.be/dQw4w9WgXcQ' },
+          verificacion: { estado: 'sin_verificar', error: 'sin_respuesta', mensaje: 'No pudimos comprobar el video: el servicio no respondió.' },
+        },
+      },
+      'POST cursos/admin/lecciones.php': { status: 201, body: { id: 30, ...conNueva } },
+      'POST cursos/admin/probar-video.php': { body: conNueva },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Agregar lección' }));
+    const form = screen.getByRole('form', { name: 'Nueva lección' });
+    fireEvent.change(within(form).getByLabelText('Título de la lección'), { target: { value: 'Clase de muestra' } });
+    fireEvent.change(within(form).getByLabelText('Link del video (YouTube o Vimeo)'), { target: { value: 'youtu.be/dQw4w9WgXcQ' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Probar' }));
+
+    expect(await within(form).findByText(/el servicio no respondió/)).toBeInTheDocument();
+    expect(within(form).getByTitle('Vista previa del video')).toBeInTheDocument();
+    // Curso pago con YouTube fuera de la vista previa: se advierte.
+    expect(within(form).getByText(/YouTube no permite cobrar/)).toBeInTheDocument();
+    expect(within(form).getByText('¿Dónde subo mis videos?')).toBeInTheDocument();
+
+    await waitFor(() => expect(players).toHaveLength(1));
+    act(() => players[0].eventos.onStateChange({ data: 1 }));
+    expect(await within(form).findByText('El video se reproduce bien.')).toBeInTheDocument();
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Guardar lección' }));
+
+    await waitFor(() => expect(ultimo(pedidos, 'POST cursos/admin/probar-video.php')).toBeDefined());
+    expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/lecciones.php'))).toEqual({
+      module_id: 8, titulo: 'Clase de muestra', tipo: 'video', contenido: '', vista_previa: false, video: 'youtu.be/dQw4w9WgXcQ',
+    });
+    expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/probar-video.php'))).toEqual({
+      leccion_id: 30, video_id: 'dQw4w9WgXcQ', ok: true, duracion_seg: 212,
+    });
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Nueva lección' })).not.toBeInTheDocument());
+  });
+
+  it('un link inválido se explica y no deja vista previa', async () => {
+    editor({ 'POST cursos/admin/verificar-video.php': { status: 400, body: { error: 'Pegá el link de un video, no de una lista de reproducción.' } } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Agregar lección' }));
+    fireEvent.change(screen.getByLabelText('Link del video (YouTube o Vimeo)'), { target: { value: 'https://www.youtube.com/playlist?list=PL1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Probar' }));
+
+    expect(await screen.findByText(/no de una lista/)).toBeInTheDocument();
+    expect(screen.queryByTitle('Vista previa del video')).not.toBeInTheDocument();
+  });
+
+  it('al probar el video ya guardado, la prueba se anota enseguida', async () => {
+    const players = simularVimeo();
+    const roto = cursoDePrueba();
+    roto.modulos[0].lecciones[0].video = { ...roto.modulos[0].lecciones[0].video, estado: 'no_disponible', mensaje: 'El video no permite verse en cursos.rezon.ar.' };
+    const pedidos = editor({ 'POST cursos/admin/probar-video.php': { body: roto } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar La mano izquierda' }));
+    const form = screen.getByRole('form', { name: 'Editar La mano izquierda' });
+    expect(within(form).getByLabelText('Link del video (YouTube o Vimeo)')).toHaveValue('https://vimeo.com/123456789/abcdef1234');
+
+    await waitFor(() => expect(players).toHaveLength(1));
+    act(() => players[0].eventos.error({ name: 'PrivacyError' }));
+
+    await waitFor(() => expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/probar-video.php'))).toEqual({
+      leccion_id: 21, video_id: '123456789', ok: false, motivo: 'dominio',
+    }));
+    expect(await screen.findByText('No se ve')).toBeInTheDocument();
+    // El editor sigue abierto para que lo arregle.
+    expect(screen.getByRole('form', { name: 'Editar La mano izquierda' })).toBeInTheDocument();
+  });
+
+  it('cambia una lección a texto y la guarda sin video', async () => {
+    const pedidos = editor({ 'PUT cursos/admin/lecciones.php': { body: cursoDePrueba() } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar La mano izquierda' }));
+    fireEvent.change(screen.getByLabelText('Tipo'), { target: { value: 'texto' } });
+    fireEvent.change(screen.getByLabelText('Texto de la lección'), { target: { value: 'Todo en texto' } });
+    fireEvent.click(screen.getByLabelText(/Vista previa gratuita/));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar lección' }));
+
+    await waitFor(() => expect(cuerpoDe(ultimo(pedidos, 'PUT cursos/admin/lecciones.php'))).toEqual({
+      titulo: 'La mano izquierda', tipo: 'texto', contenido: 'Todo en texto', vista_previa: true, video: null,
+    }));
+  });
+
+  it('un error al guardar la lección se muestra y se puede cancelar', async () => {
+    editor({ 'PUT cursos/admin/lecciones.php': { status: 400, body: { error: 'Por ahora aceptamos videos de YouTube o de Vimeo.' } } });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar Lectura' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar lección' }));
+    expect(await screen.findByText('Por ahora aceptamos videos de YouTube o de Vimeo.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('form', { name: 'Editar Lectura' })).not.toBeInTheDocument();
+  });
+});
+
+describe('materiales', () => {
+  function archivo(nombre, bytes, tipo = 'application/pdf') {
+    const f = new File(['x'], nombre, { type: tipo });
+    Object.defineProperty(f, 'size', { value: bytes });
+
+    return f;
+  }
+
+  it('lista, sube con su lección, baja y borra', async () => {
+    const material = { id: 1, leccion_id: 21, nombre: 'Acordes.pdf', bytes: 2048, tipo: 'application/pdf', creado_en: '2026-12-09' };
+    const pedidos = editor({
+      'POST cursos/admin/materiales.php': { status: 201, body: { materiales: [material] } },
+      'DELETE cursos/admin/materiales.php': { body: { materiales: [] } },
+      'GET cursos/material.php': { archivo: 'pdf' },
+    });
+    URL.createObjectURL = vi.fn(() => 'blob:material');
+    URL.revokeObjectURL = vi.fn();
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Materiales' }));
+    expect(await screen.findByText('Todavía no hay materiales.')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('¿De qué lección?'), { target: { value: '21' } });
+    fireEvent.change(screen.getByLabelText('Archivo'), { target: { files: [archivo('Acordes.pdf', 2048)] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Subir material' }));
+
+    expect(await screen.findByText('Acordes.pdf')).toBeInTheDocument();
+    expect(screen.getByText('2 KB')).toBeInTheDocument();
+    expect(screen.getByText('· La mano izquierda')).toBeInTheDocument();
+    const subida = ultimo(pedidos, 'POST cursos/admin/materiales.php');
+    expect(subida.url.searchParams.get('course_id')).toBe('3');
+    expect(subida.url.searchParams.get('leccion_id')).toBe('21');
+    expect(subida.opciones.body.get('archivo').name).toBe('Acordes.pdf');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bajar Acordes.pdf' }));
+    await waitFor(() => expect(clicks).toHaveBeenCalled());
+    expect(ultimo(pedidos, 'GET cursos/material.php').url.searchParams.get('id')).toBe('1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar Acordes.pdf' }));
+    expect(await screen.findByText('Todavía no hay materiales.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['un video', archivo('Clase 1.mp4', 1000, 'video/mp4'), 'YouTube o Vimeo'],
+    ['un video sin extensión', archivo('clase', 1000, 'video/quicktime'), 'YouTube o Vimeo'],
+    ['algo de más de 20 MB', archivo('libro.pdf', 21 * 1024 * 1024), '20 MB'],
+    ['un archivo vacío', archivo('vacio.pdf', 0), 'vacío'],
+  ])('no sube %s', async (_, elegido, mensaje) => {
+    const pedidos = editor();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Materiales' }));
+    await screen.findByText('Todavía no hay materiales.');
+    fireEvent.change(screen.getByLabelText('Archivo'), { target: { files: [elegido] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Subir material' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(mensaje);
+    expect(pedidos.some((p) => p.clave === 'POST cursos/admin/materiales.php')).toBe(false);
+  });
+
+  it('sin archivo elegido lo pide, y muestra los errores del servidor', async () => {
+    editor({ 'POST cursos/admin/materiales.php': { status: 409, body: { error: 'Los materiales del curso no pueden pasar de 200 MB entre todos.' } } });
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Materiales' }));
+    await screen.findByText('Todavía no hay materiales.');
+    fireEvent.click(screen.getByRole('button', { name: 'Subir material' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Elegí un archivo.');
+
+    fireEvent.change(screen.getByLabelText('Archivo'), { target: { files: [archivo('a.pdf', 5 * 1024 * 1024)] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Subir material' }));
+    expect(await screen.findByText(/200 MB entre todos/)).toBeInTheDocument();
+  });
+});
+
+describe('alumnos', () => {
+  it('lista a los alumnos con su avance y baja el Excel', async () => {
+    const pedidos = editor({
+      'GET cursos/admin/alumnos.php': (url) => (url.searchParams.get('formato') === 'excel'
+        ? { archivo: 'xlsx' }
+        : {
+          body: {
+            alumnos: [
+              { id: 1, nombre: 'Alumno Uno', email: 'alumno@test.local', origen: 'compra', estado: 'vigente', otorgado_en: '2026-12-01 10:00:00', vence_en: null, completadas: 1, lecciones: 2 },
+              { id: 2, nombre: null, email: 'otra@test.local', origen: 'manual', estado: 'revocado', otorgado_en: '2026-11-01 10:00:00', vence_en: '2027-11-01 10:00:00', completadas: 0, lecciones: 2 },
+            ],
+          },
+        }),
+    });
+    URL.createObjectURL = vi.fn(() => 'blob:excel');
+    URL.revokeObjectURL = vi.fn();
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Alumnos' }));
+
+    expect(await screen.findByText('Alumno Uno')).toBeInTheDocument();
+    expect(screen.getByText('1 con acceso vigente de 2.')).toBeInTheDocument();
+    expect(screen.getByText('Vigente · Compra')).toBeInTheDocument();
+    expect(screen.getByText('Revocado · Manual')).toBeInTheDocument();
+    expect(screen.getByText('De por vida')).toBeInTheDocument();
+    expect(screen.getByText('01/11/2027')).toBeInTheDocument();
+    expect(screen.getByText('1 de 2')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bajar Excel' }));
+    await waitFor(() => expect(clicks).toHaveBeenCalled());
+    expect(ultimo(pedidos, 'GET cursos/admin/alumnos.php').url.searchParams.get('formato')).toBe('excel');
+  });
+
+  it('sin alumnos, o si falla, lo dice', async () => {
+    editor();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Alumnos' }));
+    expect(await screen.findByText('Todavía nadie tiene este curso.')).toBeInTheDocument();
+  });
+
+  it('un error al cargar la lista se muestra', async () => {
+    editor({ 'GET cursos/admin/alumnos.php': { status: 500, body: { error: 'Error interno' } } });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Alumnos' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Error interno');
+  });
+});

@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router';
 import { GraduationCap, PlayCircle, ShieldCheck, Wallet } from 'lucide-react';
 import { useTitulo } from '../hooks/useTitulo';
 import { REZON_URL } from '../config';
@@ -52,7 +53,9 @@ function Inicio() {
       </section>
 
       <p className="text-center text-sm text-tinta-media">
-        Mientras tanto, mirá la agenda en{' '}
+        ¿Das cursos?{' '}
+        <Link to="/admin" className="font-semibold text-verde-oscuro hover:underline">Armá el tuyo</Link>.
+        {' '}Mientras tanto, mirá la agenda en{' '}
         <a href={REZON_URL} className="font-semibold text-verde-oscuro hover:underline">rezon.ar</a>.
       </p>
     </div>

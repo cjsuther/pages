@@ -26,10 +26,10 @@ describe('cursos-publico/.htaccess', () => {
     expect(HTACCESS).toMatch(/RewriteRule \. \/index\.html \[L\]/);
   });
 
-  it('la CSP parte de nada y sólo admite scripts propios y la IFrame API de YouTube', () => {
+  it('la CSP parte de nada y sólo admite scripts propios y las APIs de YouTube y Vimeo', () => {
     const d = csp();
     expect(d['default-src']).toEqual(["'none'"]);
-    expect(d['script-src']).toEqual(["'self'", 'https://www.youtube.com']);
+    expect(d['script-src']).toEqual(["'self'", 'https://www.youtube.com', 'https://player.vimeo.com']);
     expect(d['style-src']).toEqual(["'self'"]);
     expect(d['object-src']).toEqual(["'none'"]);
     expect(d['frame-ancestors']).toEqual(["'none'"]);
