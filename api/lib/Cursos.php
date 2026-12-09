@@ -14,8 +14,8 @@
  *
  * El video de cada lección vive en la cuenta del creador (YouTube o Vimeo):
  * acá sólo el servicio y el id normalizado (+ el hash de Vimeo y el link como
- * lo pegó). Validar y normalizar links, el editor y el reproductor son de la
- * fase 3; esto valida la forma de lo que se guarda, para que nunca llegue al
+ * lo pegó). El link pegado lo normaliza Videos::analizar; lo que se guarda se
+ * valida siempre contra la forma del servicio, para que nunca llegue al
  * navegador algo con lo que se pueda armar un iframe a otro lado.
  */
 class Cursos
@@ -162,8 +162,9 @@ class Cursos
     }
 
     /**
-     * Los datos de una lección. El video llega como servicio + id (+ hash) y
-     * el link original; convertir un link pegado en eso es de la fase 3.
+     * Los datos de una lección. El video llega como el link que pegó el
+     * creador ("video": "https://youtu.be/…") o ya separado en servicio + id
+     * (+ hash) y el link original.
      *
      * @param array|null $actual la lección que se edita, para validar el tipo
      * @return array [datos, error]
@@ -250,11 +251,23 @@ class Cursos
     {
         $vacio = [
             'video_proveedor' => null, 'video_id' => null, 'video_hash' => null, 'video_url' => null,
-            'video_estado' => null, 'video_verificado_en' => null, 'video_error' => null,
+            'video_titulo' => null, 'video_miniatura' => null,
+            'video_estado' => null, 'video_verificado_en' => null, 'video_error' => null, 'video_aviso_en' => null,
         ];
 
-        if ($valor === null) {
+        if ($valor === null || $valor === '') {
             return [$vacio, null];
+        }
+
+        // El link tal como lo pegó el creador.
+        if (is_string($valor)) {
+            try {
+                $video = Videos::analizar($valor);
+            } catch (VideoInvalido $e) {
+                return [null, $e->getMessage()];
+            }
+
+            $valor = $video;
         }
 
         if (!is_array($valor)) {
@@ -289,11 +302,28 @@ class Cursos
             'video_id'        => $id,
             'video_hash'      => $hash === '' ? null : $hash,
             'video_url'       => $url === '' ? null : $url,
-            // Cambió el video: hay que volver a comprobarlo (fase 3).
+            'video_titulo'    => null,
+            'video_miniatura' => null,
+            // Cambió el video: hay que volver a comprobarlo
+            // (VideosDeCursos::verificarAlGuardar, el editor o el cron).
             'video_estado'        => 'sin_verificar',
             'video_verificado_en' => null,
             'video_error'         => null,
+            'video_aviso_en'      => null,
         ], null];
+    }
+
+    /**
+     * Si los datos validados traen el mismo video que ya tiene la lección
+     * (mismo servicio, id y hash): volver a guardar el link no tiene que
+     * borrar su verificación.
+     */
+    public static function mismoVideo(array $datos, array $leccion)
+    {
+        return array_key_exists('video_id', $datos) && $datos['video_id'] !== null
+            && $datos['video_proveedor'] === $leccion['video_proveedor']
+            && $datos['video_id'] === $leccion['video_id']
+            && $datos['video_hash'] === $leccion['video_hash'];
     }
 
     public static function slugValido($slug)
@@ -410,6 +440,14 @@ class Cursos
         $base = defined('CURSOS_URL') ? CURSOS_URL : OAuth::RECURSO_CURSOS;
 
         return rtrim($base, '/') . '/c/' . $slug;
+    }
+
+    /** Dónde lo edita el creador. */
+    public static function urlDelEditor($id)
+    {
+        $base = defined('CURSOS_URL') ? CURSOS_URL : OAuth::RECURSO_CURSOS;
+
+        return rtrim($base, '/') . '/admin/cursos/' . (int) $id;
     }
 
     // --------------------------------------------------------- crear/editar
@@ -796,7 +834,8 @@ class Cursos
 
     const COLUMNAS_DE_LECCION = [
         'titulo', 'tipo', 'contenido', 'orden', 'vista_previa', 'duracion_seg',
-        'video_proveedor', 'video_id', 'video_hash', 'video_url', 'video_estado', 'video_verificado_en', 'video_error',
+        'video_proveedor', 'video_id', 'video_hash', 'video_url', 'video_titulo', 'video_miniatura',
+        'video_estado', 'video_verificado_en', 'video_error', 'video_aviso_en',
     ];
 
     public static function editarLeccion($db, $leccionId, array $datos)
@@ -886,8 +925,11 @@ class Cursos
         if ($leccion['video'] !== null) {
             $leccion['video'] += [
                 'url'           => $l['video_url'],
+                'titulo'        => isset($l['video_titulo']) ? $l['video_titulo'] : null,
+                'miniatura'     => isset($l['video_miniatura']) ? $l['video_miniatura'] : null,
                 'verificado_en' => $l['video_verificado_en'],
                 'error'         => $l['video_error'],
+                'mensaje'       => $l['video_estado'] === 'ok' ? null : Videos::mensaje($l['video_error']),
             ];
         }
 

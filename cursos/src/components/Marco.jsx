@@ -2,12 +2,15 @@ import React from 'react';
 import { Link, Outlet } from 'react-router';
 import logo from '@rezon-publico/logo-negro.png';
 import { REZON_URL } from '../config';
+import { useSesion } from '../auth/SesionContext';
 
 /**
  * El marco de cursos.rezon.ar: barra arriba, contenido, pie abajo. Las rutas
  * se dibujan en el <Outlet />.
  */
 function Marco() {
+  const { estado, salir } = useSesion();
+
   return (
     <div className="min-h-screen bg-white text-tinta flex flex-col">
       <header className="border-b border-borde bg-white sticky top-0 z-40">
@@ -18,12 +21,28 @@ function Marco() {
               Cursos
             </span>
           </Link>
-          <a
-            href={REZON_URL}
-            className="text-sm font-semibold text-tinta-media hover:text-verde-oscuro transition-colors"
-          >
-            Ir a rezon.ar
-          </a>
+          <nav className="flex items-center gap-4 sm:gap-6">
+            {estado === 'con_sesion' && (
+              <>
+                <Link to="/admin" className="text-sm font-semibold text-tinta-media hover:text-verde-oscuro transition-colors">
+                  Mis cursos
+                </Link>
+                <button
+                  type="button"
+                  onClick={salir}
+                  className="text-sm font-semibold text-tinta-media hover:text-verde-oscuro transition-colors"
+                >
+                  Salir
+                </button>
+              </>
+            )}
+            <a
+              href={REZON_URL}
+              className="text-sm font-semibold text-tinta-media hover:text-verde-oscuro transition-colors"
+            >
+              Ir a rezon.ar
+            </a>
+          </nav>
         </div>
       </header>
 

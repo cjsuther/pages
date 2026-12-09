@@ -587,7 +587,7 @@ class CorreoProductos
     }
 
     /** El marco de los dos mails de un pedido, el mismo de la descarga. */
-    private static function marcoHtml($encabezado, $titulo, $cuerpo)
+    public static function marcoHtml($encabezado, $titulo, $cuerpo)
     {
         $e = function ($valor) { return htmlspecialchars((string) $valor, ENT_QUOTES, 'UTF-8'); };
 

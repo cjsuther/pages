@@ -57,3 +57,4 @@ migration_invitados.sql
 migration_devoluciones.sql
 migration_oauth_cursos.sql
 migration_cursos.sql
+migration_cursos_fase3.sql

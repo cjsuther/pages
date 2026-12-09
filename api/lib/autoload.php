@@ -14,6 +14,9 @@ spl_autoload_register(function ($class) {
         __DIR__ . '/../auth/' . $class . '.php',
         // Un adaptador por sitio: sumar una fuente es agregar un archivo acá.
         __DIR__ . '/importadores/' . $class . '.php',
+        // Un servicio de video por archivo (YouTube, Vimeo): sumar otro es
+        // agregar una clase acá y su host en la CSP de cursos.
+        __DIR__ . '/video/' . $class . '.php',
     ];
 
     foreach ($candidates as $path) {

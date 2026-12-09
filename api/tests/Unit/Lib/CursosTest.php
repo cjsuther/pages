@@ -162,6 +162,60 @@ class CursosTest extends TestCase
         $this->assertSame('a1b2c3', $video['video_hash']);
     }
 
+    /** Fase 3: el editor manda el link como lo pegó el creador. */
+    public function testElVideoPuedeLlegarComoElLinkPegado()
+    {
+        list($video, $error) = Cursos::video('https://vimeo.com/76979871/a1b2c3?share=copy');
+
+        $this->assertNull($error);
+        $this->assertSame('vimeo', $video['video_proveedor']);
+        $this->assertSame('76979871', $video['video_id']);
+        $this->assertSame('a1b2c3', $video['video_hash']);
+        $this->assertSame('https://vimeo.com/76979871/a1b2c3?share=copy', $video['video_url']);
+        $this->assertSame('sin_verificar', $video['video_estado']);
+    }
+
+    public function testUnLinkInvalidoDevuelveElMensajeDelValidador()
+    {
+        list($video, $error) = Cursos::video('https://www.youtube.com/@rezonar');
+
+        $this->assertNull($video);
+        $this->assertStringContainsString('canal', $error);
+    }
+
+    public function testMismoVideo()
+    {
+        $leccion = ['video_proveedor' => 'vimeo', 'video_id' => '1', 'video_hash' => 'abc'];
+
+        $this->assertTrue(Cursos::mismoVideo(Cursos::video('https://vimeo.com/1/abc')[0], $leccion));
+        $this->assertFalse(Cursos::mismoVideo(Cursos::video('https://vimeo.com/1')[0], $leccion));
+        $this->assertFalse(Cursos::mismoVideo(Cursos::video('https://vimeo.com/2/abc')[0], $leccion));
+        $this->assertFalse(Cursos::mismoVideo(Cursos::video(null)[0], $leccion));
+        $this->assertFalse(Cursos::mismoVideo(['titulo' => 'x'], $leccion));
+    }
+
+    public function testElEditorVeElMotivoDeUnVideoQueNoAnda()
+    {
+        $base = ['id' => 1, 'titulo' => 'x', 'tipo' => 'video', 'orden' => 0, 'vista_previa' => 0, 'duracion_seg' => null,
+            'contenido' => null, 'video_proveedor' => 'youtube', 'video_id' => 'dQw4w9WgXcQ', 'video_hash' => null,
+            'video_url' => null, 'video_titulo' => 'Clase', 'video_miniatura' => null, 'video_verificado_en' => null];
+
+        $roto = Cursos::leccionParaElCreador($base + ['video_estado' => 'no_disponible', 'video_error' => 'privado']);
+        $this->assertStringContainsString('privado', $roto['video']['mensaje']);
+        $this->assertSame('Clase', $roto['video']['titulo']);
+
+        $bien = Cursos::leccionParaElCreador($base + ['video_estado' => 'ok', 'video_error' => null]);
+        $this->assertNull($bien['video']['mensaje']);
+
+        // Al alumno no le llega nada de esto.
+        $this->assertArrayNotHasKey('mensaje', Cursos::leccionCompleta($base + ['video_estado' => 'ok', 'video_error' => null])['video']);
+    }
+
+    public function testElEditorTieneSuDireccion()
+    {
+        $this->assertStringEndsWith('/admin/cursos/7', Cursos::urlDelEditor('7'));
+    }
+
     public function testQuitarElVideoLimpiaTodo()
     {
         list($video, $error) = Cursos::video(null);
@@ -183,7 +237,9 @@ class CursosTest extends TestCase
     public function videosInvalidos()
     {
         return [
-            'no es objeto'          => ['https://youtu.be/dQw4w9WgXcQ'],
+            'no es objeto ni texto' => [42],
+            'link de otro servicio' => ['https://www.dailymotion.com/video/x7tgad0'],
+            'link de una lista'     => ['https://www.youtube.com/playlist?list=PL123'],
             'otro servicio'         => [['proveedor' => 'dailymotion', 'id' => 'x7tgad0']],
             'id de youtube corto'   => [['proveedor' => 'youtube', 'id' => 'abc']],
             'id con html'           => [['proveedor' => 'youtube', 'id' => '"><script>']],

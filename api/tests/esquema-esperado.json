@@ -92,9 +92,12 @@
         "video_id": "migration_cursos.sql",
         "video_hash": "migration_cursos.sql",
         "video_url": "migration_cursos.sql",
+        "video_titulo": "migration_cursos_fase3.sql",
+        "video_miniatura": "migration_cursos_fase3.sql",
         "video_estado": "migration_cursos.sql",
         "video_verificado_en": "migration_cursos.sql",
         "video_error": "migration_cursos.sql",
+        "video_aviso_en": "migration_cursos_fase3.sql",
         "duracion_seg": "migration_cursos.sql"
     },
     "course_materials": {
@@ -119,6 +122,12 @@
         "segundos_vistos": "migration_cursos.sql",
         "completada_en": "migration_cursos.sql",
         "actualizado_en": "migration_cursos.sql"
+    },
+    "course_video_reports": {
+        "lesson_id": "migration_cursos_fase3.sql",
+        "user_id": "migration_cursos_fase3.sql",
+        "motivo": "migration_cursos_fase3.sql",
+        "reportado_en": "migration_cursos_fase3.sql"
     },
     "courses": {
         "id": "migration_cursos.sql",
