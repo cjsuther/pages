@@ -40,15 +40,26 @@ export function videoValido(video) {
   return !video.hash || (video.proveedor === 'vimeo' && HASH.test(video.hash));
 }
 
-/** El src del iframe, o null si el video no tiene la forma esperada. */
-export function urlDeEmbed(video, origen = window.location.origin) {
+/**
+ * El src del iframe, o null si el video no tiene la forma esperada.
+ *
+ * `inicio` (segundos) arranca el video ahí: es como se reanuda una lección
+ * sin tener que hacer saltar al reproductor después de cargar.
+ */
+export function urlDeEmbed(video, origen = window.location.origin, inicio = 0) {
   if (!videoValido(video)) {
     return null;
   }
 
+  const desde = Math.max(0, Math.floor(Number(inicio) || 0));
+
   if (video.proveedor === 'youtube') {
     // Modo de privacidad mejorada; enablejsapi para la IFrame API.
     const params = new URLSearchParams({ enablejsapi: '1', rel: '0', origin: origen });
+
+    if (desde > 0) {
+      params.set('start', String(desde));
+    }
 
     return `https://www.youtube-nocookie.com/embed/${video.id}?${params.toString()}`;
   }
@@ -61,7 +72,7 @@ export function urlDeEmbed(video, origen = window.location.origin) {
 
   params.set('dnt', '1');
 
-  return `https://player.vimeo.com/video/${video.id}?${params.toString()}`;
+  return `https://player.vimeo.com/video/${video.id}?${params.toString()}${desde > 0 ? `#t=${desde}s` : ''}`;
 }
 
 /** Si dos videos son el mismo (servicio, id y hash). */

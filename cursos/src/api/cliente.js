@@ -65,7 +65,8 @@ export async function api(ruta, { method = 'GET', query, body, archivo, crudo = 
     respuesta = await pedir(token);
 
     if (respuesta.status === 401) {
-      const nuevo = await refrescar();
+      // Si otra pestaña ya refrescó, `refrescar` devuelve el token que trajo.
+      const nuevo = await refrescar(token);
 
       if (!nuevo) {
         throw new ErrorDeApi(SIN_SESION, 401);

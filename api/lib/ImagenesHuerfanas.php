@@ -44,6 +44,7 @@ class ImagenesHuerfanas
         ['pages', 'profile_image'],
         ['pages', 'background_image'],
         ['users', 'avatar_url'],
+        ['courses', 'portada_url'],
     ];
 
     /**

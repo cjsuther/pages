@@ -69,7 +69,7 @@ describe('entrar al editor', () => {
 
     abrir('/auth/vuelta?code=abc&state=e1');
 
-    expect(await screen.findByRole('heading', { name: 'Mis cursos' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Cursos que das' })).toBeInTheDocument();
     expect(screen.getByText(/necesitás una página/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Salir' })).toBeInTheDocument();
   });
@@ -240,6 +240,80 @@ describe('/admin/cursos/:id', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('al menos una lección');
+  });
+});
+
+describe('portada', () => {
+  const PORTADA = 'https://rezon.ar/api/uploads/abc_1.png';
+
+  function imagen(nombre, bytes, tipo = 'image/png') {
+    const f = new File(['x'], nombre, { type: tipo });
+    Object.defineProperty(f, 'size', { value: bytes });
+
+    return f;
+  }
+
+  it('no hay campo para pegar el link de una imagen', async () => {
+    editor();
+
+    await screen.findByRole('region', { name: 'Portada del curso' });
+    expect(screen.queryByLabelText(/link de la portada/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: /portada/i })).not.toBeInTheDocument();
+  });
+
+  it('sube la portada a rezon.ar, la muestra y la saca', async () => {
+    const pedidos = editor({
+      'POST cursos/admin/portada.php': { body: cursoDePrueba({ curso: { portada_url: PORTADA } }) },
+      'DELETE cursos/admin/portada.php': { body: cursoDePrueba() },
+    });
+
+    const portada = await screen.findByRole('region', { name: 'Portada del curso' });
+    expect(within(portada).getByText('Todavía no tiene portada.')).toBeInTheDocument();
+    fireEvent.change(within(portada).getByLabelText('Subir portada'), { target: { files: [imagen('tapa.png', 200 * 1024)] } });
+
+    expect(await within(portada).findByRole('status')).toHaveTextContent('Portada guardada.');
+    expect(within(portada).getByRole('img', { name: 'Portada actual' })).toHaveAttribute('src', PORTADA);
+    const subida = ultimo(pedidos, 'POST cursos/admin/portada.php');
+    expect(subida.url.searchParams.get('course_id')).toBe('3');
+    expect(subida.opciones.body.get('imagen').name).toBe('tapa.png');
+
+    fireEvent.click(within(portada).getByRole('button', { name: 'Sacar portada' }));
+    expect(await within(portada).findByText('Portada quitada.')).toBeInTheDocument();
+    expect(within(portada).queryByRole('img')).not.toBeInTheDocument();
+    expect(ultimo(pedidos, 'DELETE cursos/admin/portada.php').url.searchParams.get('course_id')).toBe('3');
+  });
+
+  it.each([
+    ['algo que no es imagen', imagen('tapa.pdf', 1000, 'application/pdf'), 'JPG, PNG, GIF o WebP'],
+    ['un SVG', imagen('tapa.svg', 1000, 'image/svg+xml'), 'JPG, PNG, GIF o WebP'],
+    ['más de 600 KB', imagen('tapa.jpg', 600 * 1024 + 1, 'image/jpeg'), '600 KB'],
+    ['un archivo vacío', imagen('tapa.png', 0), 'vacía'],
+  ])('no sube %s', async (_, elegido, mensaje) => {
+    const pedidos = editor();
+
+    const portada = await screen.findByRole('region', { name: 'Portada del curso' });
+    fireEvent.change(within(portada).getByLabelText('Subir portada'), { target: { files: [elegido] } });
+
+    expect(await within(portada).findByRole('alert')).toHaveTextContent(mensaje);
+    expect(pedidos.some((p) => p.clave === 'POST cursos/admin/portada.php')).toBe(false);
+  });
+
+  it('sin imagen elegida no hace nada más que pedirla, y muestra el error del servidor', async () => {
+    editor({ 'POST cursos/admin/portada.php': { status: 400, body: { error: 'La imagen llegó incompleta o dañada.' } } });
+
+    const portada = await screen.findByRole('region', { name: 'Portada del curso' });
+    fireEvent.change(within(portada).getByLabelText('Subir portada'), { target: { files: [] } });
+    expect(await within(portada).findByRole('alert')).toHaveTextContent('Elegí una imagen.');
+
+    fireEvent.change(within(portada).getByLabelText('Subir portada'), { target: { files: [imagen('tapa.png', 1000)] } });
+    expect(await within(portada).findByText('La imagen llegó incompleta o dañada.')).toBeInTheDocument();
+  });
+
+  it('con portada, el botón dice cambiar', async () => {
+    editor({}, cursoDePrueba({ curso: { portada_url: PORTADA } }));
+
+    const portada = await screen.findByRole('region', { name: 'Portada del curso' });
+    expect(within(portada).getByLabelText('Cambiar portada')).toBeInTheDocument();
   });
 });
 

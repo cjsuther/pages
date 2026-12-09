@@ -532,6 +532,8 @@ De dónde sale la baja del MVP: la fase 3 pasa de 7–9 a 5–6 días porque des
 - **Quién crea cursos:** cualquier página, sin habilitación previa.
 - **Comisión de Rezon en cursos:** 2 % (distinta del `PLATFORM_FEE_PERCENT` de entradas), con la opción de **cargos al comprador** igual que en entradas (`CargosAlComprador`): el creador elige si la absorbe o la paga quien compra.
 
+**Decidido por Cristian (09/12/2026):** la **portada** de un curso se sube sí o sí a rezon.ar; no se aceptan links a imágenes de otros sitios. El editor la sube con `api/cursos/admin/portada.php` (misma validación que el resto de las subidas, `UploadHandler`: tipo real por los bytes, imagen entera, hasta 600 KB porque también es la imagen del link y de la vista previa al compartir) y `Cursos::portadaPropia` rechaza al guardar —y oculta al mostrar— cualquier dirección que no sea `UPLOAD_URL/uploads/<archivo>`. Así la CSP de `cursos.rezon.ar` deja `img-src` en rezon.ar (más las miniaturas de YouTube y Vimeo). La limpieza de imágenes huérfanas cuenta `courses.portada_url`.
+
 **Ya decidido (07/12/2026):** el video lo aloja cada creador en su propia cuenta; Rezon no contrata ni paga proveedor de video (§6). Con eso desaparecen las decisiones de proveedor, DRM y límites de horas de video por creador.
 
 **Propuestas por defecto (propuesta, a confirmar):**

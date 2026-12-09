@@ -20,6 +20,8 @@
  */
 class Cursos
 {
+    const MENSAJE_PORTADA_AJENA = 'La portada tiene que ser una imagen subida a Rezon.ar: no se aceptan links a imágenes de otros sitios.';
+
     const ESTADOS = ['borrador', 'publicado', 'archivado'];
 
     const TIPOS_DE_LECCION = ['video', 'texto', 'archivo'];
@@ -87,8 +89,8 @@ class Cursos
         if (array_key_exists('portada_url', $body)) {
             $portada = self::textoLimpio($body['portada_url']);
 
-            if ($portada !== '' && !self::esUrlSegura($portada)) {
-                return [null, 'La portada tiene que ser un link https://.'];
+            if ($portada !== '' && self::portadaPropia($portada) === null) {
+                return [null, self::MENSAJE_PORTADA_AJENA];
             }
 
             $datos['portada_url'] = $portada === '' ? null : $portada;
@@ -424,7 +426,7 @@ class Cursos
             'slug'                => $fila['slug'],
             'titulo'              => $fila['titulo'],
             'descripcion'         => $fila['descripcion'],
-            'portada_url'         => $fila['portada_url'],
+            'portada_url'         => self::portadaPropia($fila['portada_url']),
             'estado'              => $fila['estado'],
             'precio'              => isset($fila['precio']) && $fila['precio'] !== null ? round((float) $fila['precio'], 2) : null,
             'acceso_dias'         => $fila['acceso_dias'] === null ? null : (int) $fila['acceso_dias'],
@@ -609,7 +611,7 @@ class Cursos
 
                 $productoId = self::crearProducto($db, $grupo, [
                     'titulo'      => $curso['titulo'],
-                    'portada_url' => $curso['portada_url'],
+                    'portada_url' => self::portadaPropia($curso['portada_url']),
                     'precio'      => $precio,
                 ]);
 
@@ -985,6 +987,34 @@ class Cursos
     private static function largo($texto)
     {
         return function_exists('mb_strlen') ? mb_strlen($texto, 'UTF-8') : strlen($texto);
+    }
+
+    /**
+     * La portada si es una imagen subida a rezon.ar, o null.
+     *
+     * Decisión de Cristian (09/12/2026): no se aceptan links a imágenes de
+     * otros sitios; la portada se sube sí o sí (CursosAdminHandler::portada).
+     * Así la CSP de cursos.rezon.ar puede dejar img-src sólo en rezon.ar, y
+     * un sitio ajeno no se entera de quién mira el curso ni puede cambiar la
+     * imagen después. Sólo vale una dirección con la forma exacta que deja
+     * UploadHandler: UPLOAD_URL/uploads/<nombre>.<jpg|png|gif|webp>.
+     *
+     * Se usa al guardar y también al mostrar, para que un valor viejo que no
+     * cumple no llegue nunca a un <img>.
+     */
+    public static function portadaPropia($url)
+    {
+        if (!is_string($url) || $url === '' || strlen($url) > self::LARGO_URL) {
+            return null;
+        }
+
+        $base = rtrim(UPLOAD_URL, '/') . '/uploads/';
+
+        if (strncmp($url, $base, strlen($base)) !== 0) {
+            return null;
+        }
+
+        return preg_match('/^[A-Za-z0-9_-]+\.(jpg|png|gif|webp)$/D', substr($url, strlen($base))) === 1 ? $url : null;
     }
 
     /** Sólo https y sin nada raro: es un src de una imagen o un dato para el creador. */

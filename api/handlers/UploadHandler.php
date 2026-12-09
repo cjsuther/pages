@@ -177,6 +177,34 @@ class UploadHandler
         return self::guardarBytes($bytes, $storage, $maximo);
     }
 
+    /**
+     * Guarda un archivo que llegó por formulario ($_FILES) para otro endpoint.
+     *
+     * Lo usa la portada de un curso (CursosAdminHandler::portada): la
+     * comprobación es la misma de siempre —tipo real por los bytes, imagen
+     * entera, extensión elegida por el servidor— y no se repite en otro lado.
+     * Los topes de tamaño y los errores de PHP los mira quien llama, que sabe
+     * qué mensaje dar.
+     *
+     * @return array{ok: bool, url?: string, error?: string}
+     */
+    public static function guardarArchivoSubido($archivo, ?FileStorage $storage = null, $maximo = self::MAX_BYTES)
+    {
+        $storage = $storage === null ? new FileStorage() : $storage;
+
+        if (!is_array($archivo) || empty($archivo['tmp_name'])) {
+            return ['ok' => false, 'error' => 'No llegó ninguna imagen'];
+        }
+
+        $bytes = $storage->leer($archivo['tmp_name']);
+
+        if ($bytes === false || $bytes === '') {
+            return ['ok' => false, 'error' => 'No pudimos leer el archivo'];
+        }
+
+        return self::guardarBytes($bytes, $storage, $maximo);
+    }
+
     /** Valida los bytes y los deja guardados. Único punto que escribe. */
     private static function guardarBytes($bytes, FileStorage $storage = null, $maximo = self::MAX_BYTES)
     {
@@ -368,7 +396,7 @@ class UploadHandler
     {
         $tipo = isset($imageInfo[2]) ? $imageInfo[2] : null;
 
-        return isset(self::$extensionPorTipoDetectado[$tipo])
+        return $tipo !== null && isset(self::$extensionPorTipoDetectado[$tipo])
             ? self::$extensionPorTipoDetectado[$tipo]
             : null;
     }

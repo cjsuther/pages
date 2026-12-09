@@ -13,6 +13,15 @@ class ProgresoDeCursos
     /** Un día: ninguna lección dura más (Cursos::datosDeLaLeccion pone el mismo tope). */
     const SEGUNDOS_MAXIMOS = 86400;
 
+    /** Un video cuenta como visto al llegar a esta parte de su duración (docs/ANALISIS-CURSOS.md §6.3). */
+    const PARTE_PARA_COMPLETAR = 0.9;
+
+    /** Si una posición ya alcanza para dar el video por visto. Sin duración conocida, no. */
+    public static function llegoAlFinal($segundos, $duracion)
+    {
+        return $duracion !== null && (int) $duracion > 0 && (int) $segundos >= (int) $duracion * self::PARTE_PARA_COMPLETAR;
+    }
+
     /**
      * Anota el avance. Idempotente: repetir el mismo pedido no cambia nada.
      */

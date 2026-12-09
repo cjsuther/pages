@@ -79,7 +79,7 @@ class CursosTest extends TestCase
     {
         list($datos, $error) = Cursos::datosDelCurso([
             'titulo' => " Guitarra\n ", 'precio' => '1500.505', 'acceso_dias' => '365',
-            'cargos_al_comprador' => 'true', 'portada_url' => 'https://img.test/a.jpg', 'slug' => 'Guitarra-1',
+            'cargos_al_comprador' => 'true', 'portada_url' => UPLOAD_URL . '/uploads/abc_123.jpg', 'slug' => 'Guitarra-1',
         ]);
 
         $this->assertNull($error);
@@ -88,6 +88,51 @@ class CursosTest extends TestCase
         $this->assertSame(365, $datos['acceso_dias']);
         $this->assertSame(1, $datos['cargos_al_comprador']);
         $this->assertSame('guitarra-1', $datos['slug']);
+        $this->assertSame(UPLOAD_URL . '/uploads/abc_123.jpg', $datos['portada_url']);
+    }
+
+    /** Vacía, la portada se saca. */
+    public function testLaPortadaVaciaSeSaca()
+    {
+        $this->assertSame([['portada_url' => null], null], Cursos::datosDelCurso(['portada_url' => ''], true));
+        $this->assertSame([['portada_url' => null], null], Cursos::datosDelCurso(['portada_url' => null], true));
+    }
+
+    /** @dataProvider portadas */
+    public function testSoloVaUnaPortadaSubidaARezonar($url, $vale)
+    {
+        $this->assertSame($vale ? $url : null, Cursos::portadaPropia($url));
+    }
+
+    public function portadas()
+    {
+        $base = UPLOAD_URL . '/uploads/';
+
+        return [
+            'subida jpg'             => [$base . '6753a1f2c4b1e_1733700000.jpg', true],
+            'subida png'             => [$base . 'abc_1.png', true],
+            'subida webp'            => [$base . 'abc_1.webp', true],
+            'subida gif'             => [$base . 'abc_1.gif', true],
+            'otro sitio'             => ['https://img.test/a.jpg', false],
+            'http'                   => [str_replace('https://', 'http://', $base) . 'abc_1.jpg', false],
+            'dominio parecido'       => ['https://rezonar.test.evil.com/api/uploads/abc_1.jpg', false],
+            'usuario en la url'      => ['https://rezonar.test@evil.com/api/uploads/abc_1.jpg', false],
+            'fuera de uploads'       => [UPLOAD_URL . '/otra/abc_1.jpg', false],
+            'carpeta privada'        => [$base . 'privado/cursos/abc.jpg', false],
+            'subiendo de carpeta'    => [$base . '../config.jpg', false],
+            'con query'              => [$base . 'abc_1.jpg?x=1', false],
+            'con fragmento'          => [$base . 'abc_1.jpg#x', false],
+            'con salto de línea'     => [$base . "abc_1.jpg\n", false],
+            'extensión no imagen'    => [$base . 'abc_1.php', false],
+            'doble extensión'        => [$base . 'abc_1.php.jpg', false],
+            'svg'                    => [$base . 'abc_1.svg', false],
+            'sin archivo'            => [$base, false],
+            'javascript'             => ['javascript:alert(1)', false],
+            'vacía'                  => ['', false],
+            'null'                   => [null, false],
+            'no texto'               => [['x'], false],
+            'larguísima'             => [$base . str_repeat('a', 600) . '.jpg', false],
+        ];
     }
 
     /** @dataProvider cursosInvalidos */
@@ -108,9 +153,10 @@ class CursosTest extends TestCase
             'acceso cero'      => [['acceso_dias' => 0], 'acceso'],
             'acceso enorme'    => [['acceso_dias' => 4000], 'acceso'],
             'acceso decimal'   => [['acceso_dias' => '1.5'], 'acceso'],
-            'portada http'     => [['portada_url' => 'http://img.test/a.jpg'], 'https'],
-            'portada js'       => [['portada_url' => 'javascript:alert(1)'], 'https'],
-            'portada comillas' => [['portada_url' => 'https://img.test/"onerror=x'], 'https'],
+            'portada http'     => [['portada_url' => 'http://img.test/a.jpg'], 'subida a Rezon.ar'],
+            'portada js'       => [['portada_url' => 'javascript:alert(1)'], 'subida a Rezon.ar'],
+            'portada comillas' => [['portada_url' => 'https://img.test/"onerror=x'], 'subida a Rezon.ar'],
+            'portada ajena'    => [['portada_url' => 'https://img.test/a.jpg'], 'otros sitios'],
             'slug raro'        => [['slug' => 'con espacios'], 'dirección'],
             'slug guiones'     => [['slug' => '-a-'], 'dirección'],
         ];
@@ -330,5 +376,14 @@ class CursosTest extends TestCase
         $this->assertSame([9, 4, ProgresoDeCursos::SEGUNDOS_MAXIMOS], $llamada['params']);
         $this->assertStringContainsString('GREATEST(segundos_vistos', $llamada['sql']);
         $this->assertStringContainsString('COALESCE(completada_en', $llamada['sql']);
+    }
+
+    public function testUnVideoSeCompletaAlNoventaPorCiento()
+    {
+        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(899, 1000));
+        $this->assertTrue(ProgresoDeCursos::llegoAlFinal(900, 1000));
+        $this->assertTrue(ProgresoDeCursos::llegoAlFinal(1200, 1000));
+        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(5000, null), 'sin duración no se adivina');
+        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(5000, 0));
     }
 }

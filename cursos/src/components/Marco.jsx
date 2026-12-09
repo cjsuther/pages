@@ -24,8 +24,11 @@ function Marco() {
           <nav className="flex items-center gap-4 sm:gap-6">
             {estado === 'con_sesion' && (
               <>
-                <Link to="/admin" className="text-sm font-semibold text-tinta-media hover:text-verde-oscuro transition-colors">
+                <Link to="/mis-cursos" className="text-sm font-semibold text-tinta-media hover:text-verde-oscuro transition-colors">
                   Mis cursos
+                </Link>
+                <Link to="/admin" className="hidden sm:inline text-sm font-semibold text-tinta-media hover:text-verde-oscuro transition-colors">
+                  Cursos que das
                 </Link>
                 <button
                   type="button"

@@ -1,0 +1,117 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { urlDeEmbed } from '../../video/videos';
+import { crearReproductor } from '../../video/reproductor';
+
+export const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya le avisamos al creador.';
+
+/**
+ * El video de una lección, con la API de su servicio conectada para medir el
+ * avance (docs/ANALISIS-CURSOS.md §6.3). Arranca en `inicio` (reanudar).
+ *
+ * Si el reproductor da error, se muestra el aviso y se llama a `alError`
+ * (la lección avisa a video-roto.php). Si la API del servicio no carga (por
+ * ejemplo, la bloquea una extensión), el video se ve igual pero no se mide.
+ */
+function Reproductor({ video, titulo, inicio = 0, alListo, alProgreso, alPausa, alFin, alError }) {
+  const iframe = useRef(null);
+  const [estado, setEstado] = useState('cargando');
+  const llamadas = useRef({});
+  llamadas.current = { alListo, alProgreso, alPausa, alFin, alError };
+  // El inicio vale para el primer src: cambiarlo después recargaría el video.
+  const [desde] = useState(inicio);
+  const src = urlDeEmbed(video, window.location.origin, desde);
+
+  useEffect(() => {
+    let activo = true;
+    const llamar = (nombre, ...args) => {
+      const fn = llamadas.current[nombre];
+
+      if (activo && fn) {
+        fn(...args);
+      }
+    };
+
+    if (!src) {
+      setEstado('error');
+      llamar('alError', 'reproductor');
+
+      return () => { activo = false; };
+    }
+
+    let reproductor = null;
+    setEstado('cargando');
+
+    crearReproductor(video, iframe.current, {
+      alListo: (datos) => {
+        if (activo) {
+          setEstado('listo');
+        }
+        llamar('alListo', datos);
+      },
+      alProgreso: (segundos, duracion) => llamar('alProgreso', segundos, duracion),
+      alPausa: (segundos) => llamar('alPausa', segundos),
+      alFin: () => llamar('alFin'),
+      alError: (motivo) => {
+        if (activo) {
+          setEstado('error');
+        }
+        llamar('alError', motivo);
+      },
+    })
+      .then((r) => {
+        reproductor = r;
+
+        if (!activo) {
+          r.destruir();
+        }
+      })
+      .catch(() => {
+        if (activo) {
+          setEstado('sin_api');
+        }
+      });
+
+    return () => {
+      activo = false;
+
+      if (reproductor) {
+        reproductor.destruir();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
+
+  if (!src || estado === 'error') {
+    return (
+      <div role="alert" className="flex flex-col items-center justify-center gap-3 w-full aspect-video rounded-2xl bg-papel-hueso text-center px-6">
+        <AlertTriangle className="w-8 h-8 text-tinta-media" aria-hidden="true" />
+        <p className="font-semibold text-tinta">{VIDEO_NO_DISPONIBLE}</p>
+        <p className="text-sm text-tinta-media">Podés seguir con las otras lecciones del curso.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      {/* YouTube pide un reproductor de al menos 200 × 200 px: a lo ancho, 16:9. */}
+      <div className="relative w-full aspect-video min-h-[200px] overflow-hidden rounded-2xl bg-tinta">
+        <iframe
+          ref={iframe}
+          src={src}
+          title={titulo ? `Video: ${titulo}` : 'Video de la lección'}
+          className="absolute inset-0 w-full h-full"
+          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+          allowFullScreen
+        />
+      </div>
+      {estado === 'sin_api' && (
+        <p className="text-xs text-tinta-media">
+          No pudimos conectar con el reproductor: el video se ve, pero esta vez no vamos a guardar por dónde vas.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export default Reproductor;

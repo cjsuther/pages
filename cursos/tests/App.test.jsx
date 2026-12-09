@@ -16,7 +16,7 @@ describe('cursos.rezon.ar', () => {
     abrir('/');
 
     expect(screen.getByRole('heading', { level: 1, name: 'Cursos de Rezon.ar' })).toBeInTheDocument();
-    expect(screen.getByText('Muy pronto')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ir a mis cursos' })).toHaveAttribute('href', '/mis-cursos');
     expect(document.title).toBe('Cursos de Rezon.ar');
   });
 
@@ -29,7 +29,7 @@ describe('cursos.rezon.ar', () => {
   });
 
   it('una ruta que no existe muestra el 404 con el marco', () => {
-    abrir('/c/no-existe');
+    abrir('/x/no-existe');
 
     expect(screen.getByRole('heading', { level: 1, name: 'No encontramos esta página' })).toBeInTheDocument();
     expect(screen.queryByText('Cursos de Rezon.ar', { selector: 'h1' })).not.toBeInTheDocument();

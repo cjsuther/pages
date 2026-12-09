@@ -37,9 +37,12 @@ function Inicio() {
         <p className="mt-5 text-lg text-tinta-media">
           Cursos online de artistas, productoras y espacios culturales.
         </p>
-        <p className="mt-6 inline-block text-sm font-semibold text-verde-tinta bg-verde px-4 py-2 rounded-full">
-          Muy pronto
-        </p>
+        <Link
+          to="/mis-cursos"
+          className="mt-8 inline-block rounded-full bg-verde text-verde-tinta font-semibold px-6 py-3 hover:brightness-95 transition"
+        >
+          Ir a mis cursos
+        </Link>
       </section>
 
       <section aria-label="Cómo van a funcionar" className="grid gap-5 sm:grid-cols-3">

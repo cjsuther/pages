@@ -6,6 +6,7 @@ import { useTitulo } from '../../hooks/useTitulo';
 import Temario from './Temario';
 import Materiales from './Materiales';
 import Alumnos from './Alumnos';
+import Portada from './Portada';
 import { BOTON, BOTON_SECUNDARIO, CAMPO, ETIQUETA, TARJETA } from './estilos';
 
 const ESTADOS = { borrador: 'Borrador', publicado: 'Publicado', archivado: 'Archivado' };
@@ -120,7 +121,7 @@ function EditorDeCurso() {
     <div className="space-y-8">
       <Link to="/admin" className="inline-flex items-center gap-1 text-sm font-semibold text-tinta-media hover:text-verde-oscuro">
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-        Mis cursos
+        Cursos que das
       </Link>
 
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -152,6 +153,7 @@ function EditorDeCurso() {
       )}
 
       <DatosDelCurso key={curso.id} curso={curso} alActualizar={actualizar} />
+      <Portada curso={curso} alActualizar={actualizar} />
 
       <div>
         <div role="tablist" aria-label="Partes del curso" className="flex gap-2 border-b border-borde">

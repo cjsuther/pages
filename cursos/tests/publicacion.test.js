@@ -8,8 +8,8 @@ const leer = (ruta) => readFileSync(fileURLToPath(new URL(ruta, import.meta.url)
 
 const HTACCESS = leer('../../cursos-publico/.htaccess');
 
-function csp() {
-  const linea = HTACCESS.split('\n').find((l) => /Header always set Content-Security-Policy /.test(l));
+function csp(header = 'Content-Security-Policy') {
+  const linea = HTACCESS.split('\n').find((l) => l.trim().startsWith(`Header always set ${header} `));
   expect(linea).toBeDefined();
   const valor = linea.match(/"([^"]+)"/)[1];
   return Object.fromEntries(
@@ -50,6 +50,44 @@ describe('cursos-publico/.htaccess', () => {
         expect(f).not.toMatch(/unsafe-|\*|^http:/);
       }
     }
+  });
+
+  describe('la CSP nueva del reproductor del alumno, en Report-Only', () => {
+    it('está, y no reemplaza a la que se aplica', () => {
+      expect(csp()['default-src']).toEqual(["'none'"]);
+      expect(csp('Content-Security-Policy-Report-Only')['default-src']).toEqual(["'none'"]);
+    });
+
+    it('sólo deja embeber youtube-nocookie y Vimeo, y cargar sus APIs', () => {
+      const d = csp('Content-Security-Policy-Report-Only');
+      expect(d['frame-src']).toEqual(['https://www.youtube-nocookie.com', 'https://player.vimeo.com']);
+      expect(d['script-src']).toEqual(["'self'", 'https://www.youtube.com', 'https://player.vimeo.com']);
+      expect(d['img-src']).toEqual(["'self'", 'https://rezon.ar', 'https://i.ytimg.com', 'https://i.vimeocdn.com']);
+      expect(d['connect-src']).toEqual(["'self'", 'https://rezon.ar']);
+      expect(d['style-src']).toEqual(["'self'"]);
+      expect(d['object-src']).toEqual(["'none'"]);
+      expect(d['frame-ancestors']).toEqual(["'none'"]);
+      expect(d['base-uri']).toEqual(["'self'"]);
+    });
+
+    it('no admite comodines, unsafe-*, http:// ni data:', () => {
+      for (const fuentes of Object.values(csp('Content-Security-Policy-Report-Only'))) {
+        for (const f of fuentes) {
+          expect(f).not.toMatch(/unsafe-|\*|^http:|^data:/);
+        }
+      }
+    });
+
+    it('lo que arma el reproductor entra en la política nueva', async () => {
+      const { urlDeEmbed, SCRIPT_YOUTUBE, SCRIPT_VIMEO } = await import('../src/video/videos');
+      const d = csp('Content-Security-Policy-Report-Only');
+      const origen = (u) => new URL(u).origin;
+
+      expect(d['frame-src']).toContain(origen(urlDeEmbed({ proveedor: 'youtube', id: 'dQw4w9WgXcQ' }, 'https://cursos.rezon.ar', 30)));
+      expect(d['frame-src']).toContain(origen(urlDeEmbed({ proveedor: 'vimeo', id: '1', hash: 'ab' }, 'https://cursos.rezon.ar', 30)));
+      expect(d['script-src']).toContain(origen(SCRIPT_YOUTUBE));
+      expect(d['script-src']).toContain(origen(SCRIPT_VIMEO));
+    });
   });
 
   it('manda los headers de seguridad', () => {

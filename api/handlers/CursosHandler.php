@@ -38,6 +38,9 @@ class CursosHandler
      * GET ?slug=: el curso, su temario (sin videos ni textos), el acceso
      * (null si no lo tiene) y el progreso de cada lección.
      *
+     * Con acceso (o administrando) trae además los materiales del curso que
+     * no son de una lección; sin acceso, dónde comprarlo (si está a la venta).
+     *
      * Un curso que no está publicado sólo lo ve quien lo tiene o quien lo
      * administra; para el resto no existe.
      */
@@ -81,19 +84,24 @@ class CursosHandler
             return $m;
         }, Cursos::temario($db, $curso['id']));
 
+        $puedeVerTodo = $acceso !== null || $esCreador;
+        $materiales = $puedeVerTodo ? self::materiales($db, $curso['id'], null) : [];
+
         return Response::ok([
             'curso' => [
                 'id'          => (int) $curso['id'],
                 'slug'        => $curso['slug'],
                 'titulo'      => $curso['titulo'],
                 'descripcion' => $curso['descripcion'],
-                'portada_url' => $curso['portada_url'],
+                'portada_url' => Cursos::portadaPropia($curso['portada_url']),
                 'estado'      => $curso['estado'],
                 'acceso_dias' => $curso['acceso_dias'] === null ? null : (int) $curso['acceso_dias'],
             ],
-            'acceso'   => $acceso,
-            'creador'  => $esCreador,
-            'modulos'  => $modulos,
+            'acceso'     => $acceso,
+            'creador'    => $esCreador,
+            'modulos'    => $modulos,
+            'materiales' => $materiales,
+            'compra'     => $acceso === null && $curso['estado'] === 'publicado' ? self::compra($db, $curso['id']) : null,
         ]);
     }
 
@@ -139,15 +147,24 @@ class CursosHandler
         $progreso = ProgresoDeCursos::delCurso($db, $userId, $leccion['course_id']);
         $id = (int) $leccion['id'];
 
+        // Los materiales no son de vista previa: sólo con el curso.
+        $materiales = $acceso !== null || $esCreador ? self::materiales($db, $leccion['course_id'], $id) : [];
+
         return Response::ok(['leccion' => Cursos::leccionCompleta($leccion) + [
             'segundos_vistos' => isset($progreso[$id]) ? $progreso[$id]['segundos_vistos'] : 0,
             'completada'      => isset($progreso[$id]) && $progreso[$id]['completada'],
+            'materiales'      => $materiales,
+            'curso_slug'      => $leccion['curso_slug'],
         ]]);
     }
 
     /**
      * POST {leccion_id, segundos?, completada?}: anota el avance. Sólo con el
      * acceso vigente: una vista previa no deja progreso.
+     *
+     * Un video llegado al 90 % de su duración (la que guardó el editor) queda
+     * completado aunque el navegador no lo diga: el reproductor también lo
+     * marca, con la duración que informa el servicio.
      */
     public static function progreso($db, Request $req)
     {
@@ -180,9 +197,17 @@ class CursosHandler
         }
 
         $completada = $req->input('completada') === true || $req->input('completada') === 1 || $req->input('completada') === '1';
+
+        if (!$completada && $leccion['tipo'] === 'video') {
+            $completada = ProgresoDeCursos::llegoAlFinal((int) $segundos, $leccion['duracion_seg']);
+        }
+
         ProgresoDeCursos::marcar($db, $userId, $leccion['id'], (int) $segundos, $completada);
 
-        return Response::ok(['avance' => ProgresoDeCursos::avance($db, $userId, $leccion['course_id'])]);
+        return Response::ok([
+            'completada' => $completada,
+            'avance'     => ProgresoDeCursos::avance($db, $userId, $leccion['course_id']),
+        ]);
     }
 
     const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya le avisamos al creador.';
@@ -281,6 +306,39 @@ class CursosHandler
             'X-Content-Type-Options' => 'nosniff',
             'Cache-Control'          => 'private, no-store',
         ]);
+    }
+
+    /** Los materiales de una lección, o los del curso que no son de ninguna (null). */
+    private static function materiales($db, $cursoId, $leccionId)
+    {
+        return array_values(array_filter(MaterialesDeCursos::delCurso($db, $cursoId), function ($m) use ($leccionId) {
+            return $m['leccion_id'] === $leccionId;
+        }));
+    }
+
+    /**
+     * Dónde se compra el curso en rezon.ar (la página del producto) y a
+     * cuánto, o null si el producto no está a la venta (oculto o borrado).
+     */
+    private static function compra($db, $cursoId)
+    {
+        $stmt = $db->prepare('
+            SELECT dp.link_id, dp.precio
+            FROM courses c
+            INNER JOIN digital_products dp ON dp.id = c.product_id
+            WHERE c.id = ? AND ' . ProductosDigitales::CONDICION_EN_VENTA . '
+        ');
+        $stmt->execute([(int) $cursoId]);
+        $fila = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($fila === false) {
+            return null;
+        }
+
+        return [
+            'precio' => round((float) $fila['precio'], 2),
+            'url'    => rtrim(FRONTEND_URL, '/') . '/producto/' . (int) $fila['link_id'],
+        ];
     }
 
     /** Si la persona puede ver una lección: con acceso, siendo vista previa de un curso publicado, o administrando. */
