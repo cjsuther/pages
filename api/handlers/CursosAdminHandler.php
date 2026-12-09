@@ -17,6 +17,11 @@ class CursosAdminHandler
 {
     const NO_ENCONTRADO = 'Curso no encontrado';
 
+    /** La portada es también el afiche del link: mismo tope que un evento. */
+    const MAX_BYTES_PORTADA = UploadHandler::MAX_BYTES_EVENTO;
+
+    const MENSAJE_PORTADA_PESADA = 'La portada puede pesar hasta 600 KB. Achicala o guardala como JPG y probá de nuevo.';
+
     const SOLO_DESDE_REZONAR = 'Las devoluciones se hacen desde el panel de rezon.ar.';
 
     // ---------------------------------------------------------------- cursos
@@ -585,6 +590,100 @@ class CursosAdminHandler
         }
 
         return Response::ok(['alumnos' => $alumnos]);
+    }
+
+    // --------------------------------------------------------------- portada
+
+    /**
+     * POST   ?course_id=  con el archivo en "imagen": sube la portada y la deja puesta
+     * DELETE ?course_id=  saca la portada
+     *
+     * La portada se sube sí o sí a rezon.ar (decisión de Cristian,
+     * 09/12/2026): no hay campo para pegar un link de otro sitio, y
+     * Cursos::datosDelCurso rechaza cualquier dirección que no sea una
+     * subida propia. La imagen pasa por la misma validación que el resto de
+     * las subidas (UploadHandler) y tiene el tope de un afiche de evento,
+     * porque también es la imagen del link en el linktree y la vista previa
+     * al compartirlo.
+     */
+    public static function portada($db, Request $req, ?FileStorage $storage = null)
+    {
+        if (!self::conSesion($db, $req)) {
+            return Response::unauthorized();
+        }
+
+        if ($req->method !== 'POST' && $req->method !== 'DELETE') {
+            return Response::methodNotAllowed();
+        }
+
+        $curso = self::cursoEditable($db, $req, $req->param('course_id'));
+
+        if ($curso === null) {
+            return Response::notFound(self::NO_ENCONTRADO);
+        }
+
+        if ($req->method === 'DELETE') {
+            return self::ponerPortada($db, $curso, null);
+        }
+
+        $archivo = isset($req->files['imagen']) ? $req->files['imagen'] : null;
+        $error = self::errorDePortada($archivo, $req);
+
+        if ($error !== null) {
+            return $error;
+        }
+
+        $guardada = UploadHandler::guardarArchivoSubido($archivo, $storage, self::MAX_BYTES_PORTADA);
+
+        if (!$guardada['ok']) {
+            return Response::error(400, $guardada['error']);
+        }
+
+        return self::ponerPortada($db, $curso, $guardada['url']);
+    }
+
+    private static function ponerPortada($db, array $curso, $url)
+    {
+        $error = Cursos::actualizar($db, $curso, ['portada_url' => $url]);
+
+        if ($error !== null) {
+            return Response::error(409, $error);
+        }
+
+        return Response::ok(self::conTemario($db, Cursos::porId($db, $curso['id'])));
+    }
+
+    /** Qué responder si la portada no llegó bien, o null para seguir. */
+    private static function errorDePortada($archivo, Request $req)
+    {
+        if ($archivo === null) {
+            // Con post_max_size PHP descarta el POST entero: llega sin archivo.
+            if ((int) $req->header('Content-Length', 0) > 0) {
+                return Response::error(413, self::MENSAJE_PORTADA_PESADA);
+            }
+
+            return Response::error(400, 'No llegó ninguna imagen');
+        }
+
+        $codigo = isset($archivo['error']) ? (int) $archivo['error'] : UPLOAD_ERR_OK;
+
+        if ($codigo === UPLOAD_ERR_INI_SIZE || $codigo === UPLOAD_ERR_FORM_SIZE) {
+            return Response::error(413, self::MENSAJE_PORTADA_PESADA);
+        }
+
+        if ($codigo === UPLOAD_ERR_NO_FILE) {
+            return Response::error(400, 'No llegó ninguna imagen');
+        }
+
+        if ($codigo !== UPLOAD_ERR_OK || empty($archivo['tmp_name'])) {
+            return Response::error(400, 'La imagen no llegó entera. Probá subirla de nuevo.');
+        }
+
+        if (isset($archivo['size']) && (int) $archivo['size'] > self::MAX_BYTES_PORTADA) {
+            return Response::error(413, self::MENSAJE_PORTADA_PESADA);
+        }
+
+        return null;
     }
 
     // ------------------------------------------------------------- internos

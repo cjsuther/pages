@@ -3,6 +3,7 @@
 namespace Tests\Integration;
 
 use AlumnosDeCursos;
+use ImagenesHuerfanas;
 use CursosAdminHandler;
 use CursosHandler;
 use OAuthHandler;
@@ -10,6 +11,7 @@ use ProductosDigitales;
 use Request;
 use Tests\Support\Esquema;
 use Tests\Support\FakeDisco;
+use Tests\Support\FakeDiscoDeImagenes;
 use Tests\Support\FakeHttpClient;
 use Tests\Support\FakeMailer;
 use Tests\Support\IntegracionTestCase;
@@ -452,6 +454,84 @@ class CursosEditorTest extends IntegracionTestCase
         $this->db->prepare("UPDATE pages SET email_contacto = 'contacto@la-sala.test' WHERE id = ?")->execute([$this->paginaId]);
         $this->assertSame('contacto@la-sala.test', VideosDeCursos::destinatario($this->db, $this->paginaId)['email']);
         $this->assertFalse(VideosDeCursos::avisar($this->db, $this->paginaId, [], new FakeMailer()));
+    }
+
+    // ============================================================= portada
+
+    private function subirPortada($cursoId, $token, FakeDiscoDeImagenes $disco)
+    {
+        return CursosAdminHandler::portada($this->db, $this->enCursos($token, 'POST', [], ['course_id' => $cursoId], [
+            'imagen' => ['name' => 'tapa.jpg', 'type' => 'image/jpeg', 'tmp_name' => '/tmp/php9', 'size' => 300, 'error' => UPLOAD_ERR_OK],
+        ]), $disco);
+    }
+
+    public function testLaPortadaSeSubeARezonarYLlegaAlLinkYAlAlumno()
+    {
+        list($cursoId, $moduloId) = $this->cursoConModulo();
+        $this->leccionConVideo($moduloId, 'https://youtu.be/dQw4w9WgXcQ', (new FakeHttpClient())->responde('oembed', 200, ['title' => 'x']));
+        $this->publicar($cursoId);
+        $disco = new FakeDiscoDeImagenes();
+
+        // Quien no administra la página no la cambia.
+        $this->assertStatus(404, $this->subirPortada($cursoId, $this->tokenAlumno, $disco));
+        $this->assertSame([], $disco->guardados);
+
+        $res = $this->subirPortada($cursoId, $this->tokenDuena, $disco);
+
+        $this->assertStatus(200, $res);
+        $url = $res->body['curso']['portada_url'];
+        $this->assertStringStartsWith(UPLOAD_URL . '/uploads/', $url);
+        $this->assertStringEndsWith('.png', $url, 'la extensión sale de los bytes, no del nombre');
+        $this->assertSame($url, $this->valor('SELECT portada_url FROM courses WHERE id = ?', [$cursoId]));
+        $this->assertSame($url, $this->valor('SELECT l.image_url FROM links l JOIN digital_products d ON d.link_id = l.id JOIN courses c ON c.product_id = d.id WHERE c.id = ?', [$cursoId]));
+
+        // La limpieza de imágenes no la toma por huérfana.
+        $this->assertArrayHasKey(basename($url), ImagenesHuerfanas::enUso($this->db));
+
+        // El alumno la ve.
+        $this->darAcceso($cursoId, $this->alumnoId);
+        $slug = $this->valor('SELECT slug FROM courses WHERE id = ?', [$cursoId]);
+        $this->assertSame($url, CursosHandler::curso($this->db, $this->enCursos($this->tokenAlumno, 'GET', [], ['slug' => $slug]))->body['curso']['portada_url']);
+        $this->assertSame($url, CursosHandler::misCursos($this->db, $this->enCursos($this->tokenAlumno))->body['cursos'][0]['portada_url']);
+
+        // Volver a mandar la misma dirección en el JSON vale; una de otro sitio, no.
+        $this->assertStatus(200, CursosAdminHandler::cursos($this->db, $this->enCursos($this->tokenDuena, 'PUT', ['portada_url' => $url], ['id' => $cursoId])));
+        $this->assertStatus(400, CursosAdminHandler::cursos($this->db, $this->enCursos($this->tokenDuena, 'PUT', ['portada_url' => 'https://otro.sitio/tapa.jpg'], ['id' => $cursoId])));
+        $this->assertSame($url, $this->valor('SELECT portada_url FROM courses WHERE id = ?', [$cursoId]));
+
+        // Sacarla la saca de los dos lados.
+        $sin = CursosAdminHandler::portada($this->db, $this->enCursos($this->tokenDuena, 'DELETE', [], ['course_id' => $cursoId]));
+        $this->assertStatus(200, $sin);
+        $this->assertNull($sin->body['curso']['portada_url']);
+        $this->assertNull($this->valor('SELECT portada_url FROM courses WHERE id = ?', [$cursoId]));
+        $this->assertNull($this->valor('SELECT l.image_url FROM links l JOIN digital_products d ON d.link_id = l.id JOIN courses c ON c.product_id = d.id WHERE c.id = ?', [$cursoId]));
+    }
+
+    public function testCrearUnCursoConUnaPortadaDeOtroSitioNoSePuede()
+    {
+        $res = CursosAdminHandler::cursos($this->db, $this->enCursos($this->tokenDuena, 'POST', [
+            'page_id' => $this->paginaId, 'titulo' => 'Con portada ajena', 'portada_url' => 'https://otro.sitio/tapa.jpg',
+        ]));
+
+        $this->assertStatus(400, $res);
+        $this->assertSame(0, (int) $this->valor('SELECT COUNT(*) FROM courses'));
+    }
+
+    /** Una portada vieja de otro sitio que quedó en la base no llega a ningún <img>. */
+    public function testUnaPortadaAjenaQueQuedoEnLaBaseNoSeMuestra()
+    {
+        list($cursoId, $moduloId) = $this->cursoConModulo();
+        $this->leccionConVideo($moduloId, 'https://youtu.be/dQw4w9WgXcQ', (new FakeHttpClient())->responde('oembed', 200, ['title' => 'x']));
+        $this->db->prepare('UPDATE courses SET portada_url = ? WHERE id = ?')->execute(['https://otro.sitio/tapa.jpg', $cursoId]);
+        $this->publicar($cursoId);
+        $this->darAcceso($cursoId, $this->alumnoId);
+        $slug = $this->valor('SELECT slug FROM courses WHERE id = ?', [$cursoId]);
+
+        $this->assertNull(CursosAdminHandler::cursos($this->db, $this->enCursos($this->tokenDuena, 'GET', [], ['id' => $cursoId]))->body['curso']['portada_url']);
+        $this->assertNull(CursosHandler::curso($this->db, $this->enCursos($this->tokenAlumno, 'GET', [], ['slug' => $slug]))->body['curso']['portada_url']);
+        $this->assertNull(CursosHandler::misCursos($this->db, $this->enCursos($this->tokenAlumno))->body['cursos'][0]['portada_url']);
+        // Al publicar tampoco se copió al link del linktree.
+        $this->assertNull($this->valor('SELECT l.image_url FROM links l JOIN digital_products d ON d.link_id = l.id JOIN courses c ON c.product_id = d.id WHERE c.id = ?', [$cursoId]));
     }
 
     // ========================================================== materiales

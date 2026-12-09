@@ -8,6 +8,7 @@ use MaterialesDeCursos;
 use OAuth;
 use Request;
 use Tests\Support\FakeDisco;
+use Tests\Support\FakeDiscoDeImagenes;
 use Tests\Support\FakeHttpClient;
 use Tests\Support\FakeMailer;
 use Tests\Support\HandlerTestCase;
@@ -75,6 +76,7 @@ class CursosEditorHandlersTest extends HandlerTestCase
             'probar video'    => ['probarVideo', 'POST'],
             'páginas'         => ['paginas', 'GET'],
             'materiales'      => ['materiales', 'GET'],
+            'portada'         => ['portada', 'POST'],
             'alumnos'         => ['alumnos', 'GET'],
             'devolver'        => ['devolver', 'POST'],
         ];
@@ -113,6 +115,7 @@ class CursosEditorHandlersTest extends HandlerTestCase
         $this->assertError(405, CursosAdminHandler::paginas($this->db, $this->post([], $u)));
         $this->assertError(405, CursosAdminHandler::alumnos($this->db, $this->post([], $u)));
         $this->assertError(405, CursosAdminHandler::materiales($this->db, $this->put([], $u)));
+        $this->assertError(405, CursosAdminHandler::portada($this->db, $this->get(['course_id' => 3], $u)));
         $this->assertError(405, CursosHandler::videoRoto($this->db, new Request('GET')));
         $this->assertError(405, CursosHandler::material($this->db, new Request('POST')));
     }
@@ -240,6 +243,117 @@ class CursosEditorHandlersTest extends HandlerTestCase
         $this->assertStatus(200, $res);
         $this->assertFalse($res->body['avisado']);
         $this->assertSame(0, $this->db->countCalls('course_video_reports'));
+    }
+
+    // ============================================================== portada
+
+    private function subidaDePortada(array $archivo = null, array $headers = ['Authorization' => 'Bearer x'])
+    {
+        $this->cursoDeLaPagina();
+        $this->puedeAdministrar();
+
+        return new Request('POST', [], ['course_id' => 3], $this->user(), $archivo === null ? [] : ['imagen' => $archivo], $headers);
+    }
+
+    private function imagen(array $cambios = [])
+    {
+        return $cambios + ['name' => 'tapa.png', 'type' => 'image/png', 'tmp_name' => '/tmp/php1', 'size' => 1024, 'error' => UPLOAD_ERR_OK];
+    }
+
+    public function testLaPortadaSeSubeYQuedaEnElCursoYEnElLink()
+    {
+        $this->db->onSelect('SELECT link_id FROM digital_products', [[12]]);
+        $req = $this->subidaDePortada($this->imagen(['name' => 'tapa.php']));
+        $this->cursoDeLaPagina(); // lo vuelve a leer para responder
+        $disco = new FakeDiscoDeImagenes();
+
+        $res = CursosAdminHandler::portada($this->db, $req, $disco);
+
+        $this->assertStatus(200, $res);
+        $this->assertCount(1, $disco->guardados);
+        $destino = array_keys($disco->guardados)[0];
+        // La extensión sale de los bytes (PNG), nunca del nombre que mandó el navegador.
+        $this->assertMatchesRegularExpression('#/uploads/[0-9a-f]+_[0-9]+\.png$#', $destino);
+
+        $url = $this->db->paramsFor('UPDATE courses SET portada_url')[0];
+        $this->assertSame(UPLOAD_URL . '/uploads/' . basename($destino), $url);
+        $this->assertNotNull(\Cursos::portadaPropia($url));
+        $this->assertSame([$url, 12], $this->db->paramsFor('UPDATE links SET image_url'));
+    }
+
+    public function testSacarLaPortada()
+    {
+        $this->cursoDeLaPagina();
+        $this->puedeAdministrar();
+        $this->cursoDeLaPagina();
+
+        $res = CursosAdminHandler::portada($this->db, new Request('DELETE', [], ['course_id' => 3], $this->user()));
+
+        $this->assertStatus(200, $res);
+        $this->assertSame([null, 3], $this->db->paramsFor('UPDATE courses SET portada_url'));
+    }
+
+    public function testLaPortadaDeUnCursoAjenoNoSeSube()
+    {
+        $this->cursoDeLaPagina();
+        $disco = new FakeDiscoDeImagenes();
+        $req = new Request('POST', [], ['course_id' => 3], $this->user(), ['imagen' => $this->imagen()], ['Authorization' => 'Bearer x']);
+
+        $this->assertError(404, CursosAdminHandler::portada($this->db, $req, $disco));
+        $this->assertSame([], $disco->guardados);
+        $this->assertNoWrites();
+    }
+
+    /** @dataProvider portadasRechazadas */
+    public function testPortadasRechazadas($archivo, $bytes, $status, $fragmento)
+    {
+        $disco = new FakeDiscoDeImagenes($bytes);
+
+        $res = CursosAdminHandler::portada($this->db, $this->subidaDePortada($archivo), $disco);
+
+        $this->assertError($status, $res, $fragmento);
+        $this->assertSame([], $disco->guardados);
+        $this->assertSame(0, $this->db->countCalls('UPDATE courses'));
+        $this->assertSame(0, $this->db->countCalls('UPDATE links'));
+    }
+
+    public function portadasRechazadas()
+    {
+        $ok = ['name' => 'tapa.png', 'type' => 'image/png', 'tmp_name' => '/tmp/php1', 'size' => 1024, 'error' => UPLOAD_ERR_OK];
+        $png = FakeDiscoDeImagenes::png();
+
+        return [
+            'sin archivo'          => [null, null, 400, 'ninguna imagen'],
+            'archivo vacío'        => [['error' => UPLOAD_ERR_NO_FILE] + $ok, null, 400, 'ninguna imagen'],
+            'cortada por php'      => [['error' => UPLOAD_ERR_INI_SIZE] + $ok, null, 413, '600 KB'],
+            'cortada a la mitad'   => [['error' => UPLOAD_ERR_PARTIAL] + $ok, null, 400, 'entera'],
+            'más de 600 KB'        => [['size' => CursosAdminHandler::MAX_BYTES_PORTADA + 1] + $ok, null, 413, '600 KB'],
+            'pesa más de lo dicho' => [$ok, str_repeat('a', CursosAdminHandler::MAX_BYTES_PORTADA + 1), 400, '600 KB'],
+            'no es una imagen'     => [['name' => 'tapa.jpg', 'type' => 'image/jpeg'] + $ok, '<?php echo 1;', 400, 'no es una imagen'],
+            'imagen truncada'      => [$ok, substr($png, 0, (int) (strlen($png) / 2)), 400, 'incompleta'],
+            'ilegible'             => [$ok, false, 400, 'leer'],
+        ];
+    }
+
+    public function testUnaPortadaQueSePasoDelMaximoDePhpLlegaSinArchivo()
+    {
+        $res = CursosAdminHandler::portada($this->db, $this->subidaDePortada(null, [
+            'Authorization' => 'Bearer x', 'Content-Length' => '900000000',
+        ]), new FakeDiscoDeImagenes());
+
+        $this->assertError(413, $res, '600 KB');
+    }
+
+    /** Pegar un link de otro sitio en el JSON del curso tampoco entra. */
+    public function testNoSeAceptaUnaPortadaDeOtroSitio()
+    {
+        $this->cursoDeLaPagina();
+        $this->puedeAdministrar();
+
+        $res = CursosAdminHandler::cursos($this->db, $this->put(['portada_url' => 'https://otro.sitio/tapa.jpg'], $this->user(), ['id' => 3]));
+
+        $this->assertError(400, $res, 'subida a Rezon.ar');
+        $this->assertSame(0, $this->db->countCalls('UPDATE courses'));
     }
 
     // =========================================================== materiales

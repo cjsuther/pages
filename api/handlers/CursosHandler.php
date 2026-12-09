@@ -93,7 +93,7 @@ class CursosHandler
                 'slug'        => $curso['slug'],
                 'titulo'      => $curso['titulo'],
                 'descripcion' => $curso['descripcion'],
-                'portada_url' => $curso['portada_url'],
+                'portada_url' => Cursos::portadaPropia($curso['portada_url']),
                 'estado'      => $curso['estado'],
                 'acceso_dias' => $curso['acceso_dias'] === null ? null : (int) $curso['acceso_dias'],
             ],

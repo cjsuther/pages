@@ -162,6 +162,16 @@ class ImagenesHuerfanasTest extends HandlerTestCase
         $this->assertSame([], $r);
     }
 
+    /** La portada de un curso puede no estar en ningún link (un borrador): igual está en uso. */
+    public function testLaPortadaDeUnCursoNoSeBorra()
+    {
+        $this->seUsan(['courses.portada_url' => ['https://rezon.ar/api/uploads/tapa_1.png']]);
+
+        $r = ImagenesHuerfanas::huerfanas($this->db, $this->enDisco(['tapa_1.png' => $this->viejo()]));
+
+        $this->assertSame([], $r);
+    }
+
     public function testUnDirectorioVacioNoRompe()
     {
         $this->seUsan();

@@ -151,7 +151,7 @@ class AccesosACursos
                 'slug'        => $fila['slug'],
                 'titulo'      => $fila['titulo'],
                 'descripcion' => $fila['descripcion'],
-                'portada_url' => $fila['portada_url'],
+                'portada_url' => Cursos::portadaPropia($fila['portada_url']),
                 'pagina'      => $fila['pagina'],
                 'url_slug'    => $fila['url_slug'],
                 'vence_en'    => (int) $fila['de_por_vida'] > 0 ? null : $fila['vence_en'],
