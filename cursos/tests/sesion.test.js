@@ -158,6 +158,14 @@ describe('refresco y salida', () => {
     expect(oyente).toHaveBeenCalledWith(false);
   });
 
+  it.each([500, 503, 429])('un %s del servidor no cierra la sesión', async (status) => {
+    conSesion();
+    simularApi({ 'POST oauth/token.php': { status, body: { error: 'server_error' } } });
+
+    expect(await refrescar()).toBeNull();
+    expect(hayRefresco()).toBe(true);
+  });
+
   it('sin red no se pierde la sesión', async () => {
     conSesion();
     global.fetch = vi.fn(() => Promise.reject(new Error('sin red')));

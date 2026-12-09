@@ -205,7 +205,7 @@ export function crearSesion(entorno = {}) {
       body: new URLSearchParams({ client_id: CLIENT_ID, ...campos }),
     });
 
-    return { ok: r.ok, cuerpo: await r.json().catch(() => ({})) };
+    return { ok: r.ok, status: r.status, cuerpo: await r.json().catch(() => ({})) };
   }
 
   /** Espera (un rato) a que otra pestaña mande su acceso nuevo. */
@@ -244,7 +244,13 @@ export function crearSesion(entorno = {}) {
     }
 
     try {
-      const { ok, cuerpo } = await pedirToken({ grant_type: 'refresh_token', refresh_token: refresco });
+      const { ok, status, cuerpo } = await pedirToken({ grant_type: 'refresh_token', refresh_token: refresco });
+
+      // El servidor caído o saturado no dice nada del refresco: la sesión
+      // sigue, como sin red. Sólo un rechazo (4xx) la termina.
+      if (!ok && (status >= 500 || status === 429)) {
+        return null;
+      }
 
       if (!ok || !cuerpo.access_token) {
         // Si en el camino otra pestaña (sin candado) dejó otro refresco, se
