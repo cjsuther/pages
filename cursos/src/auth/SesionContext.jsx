@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { cerrarSesion, hayRefresco, iniciarLogin, suscribir, tokenDeAcceso } from './sesion';
+import { cerrarSesion, conectarPestanas, hayRefresco, iniciarLogin, suscribir, tokenDeAcceso } from './sesion';
 
 const SesionContext = createContext(null);
 
@@ -12,12 +12,17 @@ export function SesionProvider({ children }) {
 
   useEffect(() => {
     const dejar = suscribir((conSesion) => setEstado(conSesion ? 'con_sesion' : 'sin_sesion'));
+    // Las otras pestañas avisan cuando refrescan o salen.
+    const desconectar = conectarPestanas();
 
     if (hayRefresco()) {
       tokenDeAcceso().then((token) => setEstado(token ? 'con_sesion' : 'sin_sesion'));
     }
 
-    return dejar;
+    return () => {
+      dejar();
+      desconectar();
+    };
   }, []);
 
   const valor = useMemo(() => ({
