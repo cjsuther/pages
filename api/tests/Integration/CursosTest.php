@@ -538,6 +538,74 @@ class CursosTest extends IntegracionTestCase
         $this->assertStatus(200, CursosHandler::leccion($this->db, $this->enCursos($tokenDuena, 'GET', ['id' => $curso['leccion']])));
     }
 
+    private function material($cursoId, $leccionId, $nombre)
+    {
+        $this->db->prepare('
+            INSERT INTO course_materials (course_id, lesson_id, archivo_ruta, archivo_nombre, archivo_bytes, archivo_tipo)
+            VALUES (?, ?, ?, ?, 1000, \'application/pdf\')
+        ')->execute([$cursoId, $leccionId, 'cursos/' . bin2hex(random_bytes(16)), $nombre]);
+
+        return (int) $this->db->lastInsertId();
+    }
+
+    public function testLosMaterialesSonSoloDeQuienTieneElCurso()
+    {
+        $curso = $this->cursoPublicado();
+        $this->material($curso['id'], null, 'programa.pdf');
+        $this->material($curso['id'], $curso['leccion'], 'acordes.pdf');
+        $this->material($curso['id'], $curso['muestra'], 'muestra.pdf');
+        $token = $this->tokenDeCursos($this->alumnoId, 'alumno@test.local');
+
+        // Sin comprar: ni los del curso ni los de la clase de muestra, y sí dónde comprarlo.
+        $sin = CursosHandler::curso($this->db, $this->enCursos($token, 'GET', ['slug' => $curso['slug']]));
+        $this->assertSame([], $sin->body['materiales']);
+        $this->assertSame(['precio' => 10000.0, 'url' => 'https://frontend.test/producto/' . $curso['link_id']], $sin->body['compra']);
+        $muestra = CursosHandler::leccion($this->db, $this->enCursos($token, 'GET', ['id' => $curso['muestra']]));
+        $this->assertSame([], $muestra->body['leccion']['materiales']);
+
+        $this->compraAcreditada($curso);
+
+        $con = CursosHandler::curso($this->db, $this->enCursos($token, 'GET', ['slug' => $curso['slug']]));
+        $this->assertNull($con->body['compra']);
+        $this->assertSame(['programa.pdf'], array_column($con->body['materiales'], 'nombre'));
+        $this->assertArrayNotHasKey('archivo_ruta', $con->body['materiales'][0]);
+
+        $leccion = CursosHandler::leccion($this->db, $this->enCursos($token, 'GET', ['id' => $curso['leccion']]));
+        $this->assertSame(['acordes.pdf'], array_column($leccion->body['leccion']['materiales'], 'nombre'));
+    }
+
+    public function testUnCursoOcultoNoOfreceComprarlo()
+    {
+        $curso = $this->cursoPublicado();
+        $this->db->prepare('UPDATE digital_products SET oculto = 1 WHERE link_id = ?')->execute([$curso['link_id']]);
+        $token = $this->tokenDeCursos($this->alumnoId, 'alumno@test.local');
+
+        $this->assertNull(CursosHandler::curso($this->db, $this->enCursos($token, 'GET', ['slug' => $curso['slug']]))->body['compra']);
+    }
+
+    public function testElVideoQuedaCompletoAlNoventaPorCiento()
+    {
+        $curso = $this->cursoPublicado();
+        $this->compraAcreditada($curso);
+        $this->db->prepare('UPDATE course_lessons SET duracion_seg = 600 WHERE id = ?')->execute([$curso['leccion']]);
+        $token = $this->tokenDeCursos($this->alumnoId, 'alumno@test.local');
+        $marcar = function ($segundos) use ($token, $curso) {
+            return CursosHandler::progreso($this->db, $this->enCursos($token, 'POST', [], [
+                'leccion_id' => $curso['leccion'], 'segundos' => $segundos,
+            ]));
+        };
+
+        $this->assertFalse($marcar(530)->body['completada']);
+        $r = $marcar(540);
+        $this->assertTrue($r->body['completada']);
+        $this->assertSame(1, $r->body['avance']['completadas']);
+
+        // Al volver, reanuda donde quedó.
+        $leccion = CursosHandler::leccion($this->db, $this->enCursos($token, 'GET', ['id' => $curso['leccion']]));
+        $this->assertSame(540, $leccion->body['leccion']['segundos_vistos']);
+        $this->assertTrue($leccion->body['leccion']['completada']);
+    }
+
     public function testLaSesionDeRezonarNoEntraALaApiDeCursos()
     {
         $curso = $this->cursoPublicado();

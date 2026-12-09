@@ -331,4 +331,13 @@ class CursosTest extends TestCase
         $this->assertStringContainsString('GREATEST(segundos_vistos', $llamada['sql']);
         $this->assertStringContainsString('COALESCE(completada_en', $llamada['sql']);
     }
+
+    public function testUnVideoSeCompletaAlNoventaPorCiento()
+    {
+        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(899, 1000));
+        $this->assertTrue(ProgresoDeCursos::llegoAlFinal(900, 1000));
+        $this->assertTrue(ProgresoDeCursos::llegoAlFinal(1200, 1000));
+        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(5000, null), 'sin duración no se adivina');
+        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(5000, 0));
+    }
 }
