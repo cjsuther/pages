@@ -185,6 +185,118 @@ class CursosHandler
         return Response::ok(['avance' => ProgresoDeCursos::avance($db, $userId, $leccion['course_id'])]);
     }
 
+    const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya le avisamos al creador.';
+
+    /**
+     * POST {leccion_id, video_id?, motivo?}: el reproductor avisa que el
+     * video de una lección no carga (docs/ANALISIS-CURSOS.md §6.5).
+     *
+     * Sólo quien puede ver la lección, y una vez por persona, lección y día
+     * (VideosDeCursos::reportar): no sirve para llenarle la casilla al
+     * creador. Si llega video_id y no es el de la lección (la página quedó
+     * abierta con el video viejo), no se anota nada.
+     */
+    public static function videoRoto($db, Request $req, $mailer = null)
+    {
+        if ($req->method !== 'POST') {
+            return Response::methodNotAllowed();
+        }
+
+        $usuario = $req->usuarioDeCursos($db);
+
+        if ($usuario === null) {
+            return Response::unauthorized();
+        }
+
+        $userId = (int) $usuario['user_id'];
+        $leccion = is_numeric($req->input('leccion_id')) ? Cursos::leccion($db, (int) $req->input('leccion_id')) : null;
+
+        if ($leccion === null || !self::puedeVer($db, $leccion, $userId)) {
+            return Response::notFound('Lección no encontrada');
+        }
+
+        if ($leccion['video_id'] === null) {
+            return Response::error(400, 'Esa lección no tiene video.');
+        }
+
+        $videoId = $req->input('video_id');
+
+        if ($videoId !== null && (string) $videoId !== $leccion['video_id']) {
+            return Response::ok(['avisado' => false, 'mensaje' => 'El video de esta lección cambió: recargá la página.']);
+        }
+
+        $motivo = $req->input('motivo');
+        $motivo = in_array($motivo, Videos::MOTIVOS_DEL_REPRODUCTOR, true) ? $motivo : 'reproductor';
+        $avisado = VideosDeCursos::reportar($db, $leccion, $userId, $motivo, $mailer);
+
+        return Response::ok(['avisado' => $avisado, 'mensaje' => self::VIDEO_NO_DISPONIBLE]);
+    }
+
+    /**
+     * GET ?id=: baja un material del curso. Sólo con el acceso vigente o
+     * administrando la página: los materiales no son de vista previa.
+     *
+     * Siempre como adjunto binario: lo que subió el creador nunca se abre
+     * como página de nuestro dominio.
+     */
+    public static function material($db, Request $req, ?FileStorage $storage = null)
+    {
+        $storage = $storage === null ? new FileStorage() : $storage;
+
+        if ($req->method !== 'GET') {
+            return Response::methodNotAllowed();
+        }
+
+        $usuario = $req->usuarioDeCursos($db);
+
+        if ($usuario === null) {
+            return Response::unauthorized();
+        }
+
+        $userId = (int) $usuario['user_id'];
+        $material = is_numeric($req->param('id')) ? MaterialesDeCursos::porId($db, (int) $req->param('id')) : null;
+
+        if ($material === null) {
+            return Response::notFound('Material no encontrado');
+        }
+
+        $curso = ['id' => $material['course_id'], 'page_id' => $material['page_id']];
+
+        if (AccesosACursos::vigente($db, $userId, $material['course_id']) === null && !self::esCreador($db, $curso, $userId)) {
+            return Response::error(403, 'Para bajar este material tenés que tener el curso.');
+        }
+
+        $enDisco = MaterialesDeCursos::rutaValida($material['archivo_ruta'])
+            ? ProductosDigitales::rutaEnDisco($material['archivo_ruta']) : null;
+        $bytes = $enDisco === null ? null : $storage->bytes($enDisco);
+
+        if ($bytes === null) {
+            return Response::notFound('El archivo no está disponible en este momento.');
+        }
+
+        return Response::archivo(200, $enDisco, [
+            'Content-Type'           => 'application/octet-stream',
+            'Content-Disposition'    => "attachment; filename*=UTF-8''" . rawurlencode(ProductosDigitales::nombreOriginal($material['archivo_nombre'])),
+            'Content-Length'         => (string) $bytes,
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control'          => 'private, no-store',
+        ]);
+    }
+
+    /** Si la persona puede ver una lección: con acceso, siendo vista previa de un curso publicado, o administrando. */
+    private static function puedeVer($db, array $leccion, $userId)
+    {
+        if (AccesosACursos::vigente($db, $userId, $leccion['course_id']) !== null) {
+            return true;
+        }
+
+        if (self::esCreador($db, ['page_id' => $leccion['page_id']], $userId)) {
+            return true;
+        }
+
+        return $leccion['curso_estado'] === 'publicado' && !empty($leccion['vista_previa']);
+    }
+
     private static function esCreador($db, array $curso, $userId)
     {
         return $curso['page_id'] !== null && PageAccess::canManage($db, (int) $curso['page_id'], $userId);

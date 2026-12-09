@@ -90,16 +90,19 @@ class CursosTest extends IntegracionTestCase
         ], $this->duena()));
         $this->assertStatus(201, $modulo);
 
+        // El oEmbed al guardar (fase 3) nunca sale a la red en un test: sin
+        // respuesta preparada, el doble contesta 500 y el video queda sin verificar.
+        $sinRed = new FakeHttpClient();
         $leccion = CursosAdminHandler::lecciones($this->db, $this->post([
             'module_id' => $modulo->body['id'], 'titulo' => 'La mano izquierda',
             'video' => ['proveedor' => 'vimeo', 'id' => '123456789', 'hash' => 'abcdef1234', 'url' => 'https://vimeo.com/123456789/abcdef1234'],
-        ], $this->duena()));
+        ], $this->duena()), $sinRed);
         $this->assertStatus(201, $leccion);
 
         $muestra = CursosAdminHandler::lecciones($this->db, $this->post([
             'module_id' => $modulo->body['id'], 'titulo' => 'Clase de muestra', 'vista_previa' => true,
             'video' => ['proveedor' => 'youtube', 'id' => 'dQw4w9WgXcQ'],
-        ], $this->duena()));
+        ], $this->duena()), $sinRed);
         $this->assertStatus(201, $muestra);
 
         $pub = CursosAdminHandler::publicar($this->db, $this->post(['id' => $curso['id']], $this->duena()));
