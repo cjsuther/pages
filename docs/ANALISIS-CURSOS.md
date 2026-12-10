@@ -447,6 +447,12 @@ Fuentes de la guía y su nivel de confirmación: YouTube §III.F.3 [CONF en el r
 
 Tablas (fase 2, no van en `migration_cursos.sql` del MVP): `course_questions (id, lesson_id, segundo, tipo, enunciado, opciones JSON, correcta, explicacion, obligatoria, origen ENUM('manual','ia'), aprobada)` y `course_answers (user_id, question_id, respuesta, correcta, respondida_en)`.
 
+> **Implementado (10/12/2026), pedido de Cristian** — `migration_cursos_evaluaciones.sql`, `api/lib/Evaluaciones.php`, `api/handlers/EvaluacionesHandler.php`, `cursos/src/video/placas.js`, `cursos/src/components/alumno/Cuestionario.jsx`, `cursos/src/pages/admin/EditorDePreguntas.jsx`. Diferencias con lo de arriba:
+> - La placa aparece **encima** del reproductor y es obligatoria **también en YouTube** (el alumno no la puede saltear adelantando). Es lo que pidió Cristian; choca con la propuesta de §9 sobre los términos de YouTube (no tapar el reproductor ni condicionar la reproducción). Queda como riesgo a revisar.
+> - Se detecta con la posición que ya informan los adaptadores (consulta cada 500 ms en YouTube, `timeupdate` en Vimeo): no se usa `addCuePoint`.
+> - Además de las preguntas sueltas hay **evaluaciones** (varias preguntas, % mínimo, reintentos o ilimitados, por defecto 70 % y 3 reintentos), como placa obligatoria dentro de un video o como **lección de tipo `evaluacion`**. Sin aprobarla no se abre lo que sigue ni se completa la lección (lo controla la API). Al agotar los intentos el creador lo ve en la lista de alumnos y le habilita más.
+> - Tablas: `course_quizzes` (el cuestionario: placa o evaluación), `course_questions`, `course_quiz_attempts` (cada intento con sus respuestas y puntaje) y `course_quiz_extra_attempts`. El tipo de pregunta es `VARCHAR`: sumar uno no pide migración.
+
 **Preguntas generadas con IA sobre la transcripción (opcional).**
 - **Origen del texto**: el creador sube el archivo de subtítulos de su video (`.vtt` o `.srt`), que YouTube Studio y Vimeo permiten descargar **[SIN CONFIRMAR el paso a paso de cada uno]**, o lo pega. Rezon **no** descarga el video (no lo tiene) ni transcribe audio: eso requeriría otro servicio pago y queda afuera.
 - **Proceso**: el backend manda la transcripción con sus marcas de tiempo a la API de Claude y pide N preguntas con el segundo en que conviene hacerlas (salida estructurada). Las propuestas quedan como **borrador**: el creador las revisa, edita y aprueba; nunca se publican solas.
