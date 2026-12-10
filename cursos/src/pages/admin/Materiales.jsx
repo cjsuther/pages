@@ -126,10 +126,10 @@ function Materiales({ curso, modulos }) {
       {materiales && materiales.length > 0 && (
         <ul className="divide-y divide-borde rounded-2xl border border-borde">
           {materiales.map((m) => (
-            <li key={m.id} className="flex items-center gap-3 px-5 py-3 text-sm">
-              <span className="flex-1">
+            <li key={m.id} className="flex items-center gap-1 sm:gap-3 pl-3 pr-1 sm:px-5 py-2 sm:py-3 text-sm">
+              <span className="flex-1 min-w-0 break-words">
                 <span className="font-semibold text-tinta">{m.nombre}</span>
-                <span className="ml-2 text-tinta-suave">{tamano(m.bytes)}</span>
+                <span className="ml-2 text-tinta-suave whitespace-nowrap">{tamano(m.bytes)}</span>
                 <span className="ml-2 text-tinta-suave">· {m.leccion_id ? nombreDeLeccion(m.leccion_id) : 'Todo el curso'}</span>
               </span>
               <button type="button" className={BOTON_ICONO} aria-label={`Bajar ${m.nombre}`} onClick={() => bajar(m)}>
@@ -147,7 +147,7 @@ function Materiales({ curso, modulos }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="material-archivo" className={ETIQUETA}>Archivo</label>
-            <input id="material-archivo" ref={entrada} type="file" className="text-sm" />
+            <input id="material-archivo" ref={entrada} type="file" className="block w-full min-h-[44px] text-sm file:mr-3 file:min-h-[44px] file:rounded-full file:border file:border-borde-fuerte file:bg-white file:px-4 file:font-semibold file:text-tinta" />
           </div>
           <div>
             <label htmlFor="material-leccion" className={ETIQUETA}>¿De qué lección?</label>

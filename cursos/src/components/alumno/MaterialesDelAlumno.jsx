@@ -25,12 +25,12 @@ function MaterialesDelAlumno({ materiales, titulo = 'Materiales' }) {
   };
 
   return (
-    <section aria-label={titulo} className="rounded-2xl border border-borde p-5">
+    <section aria-label={titulo} className="rounded-2xl border border-borde p-4 sm:p-5">
       <h2 className="flex items-center gap-2 font-semibold text-tinta">
         <Paperclip className="w-4 h-4" aria-hidden="true" />
         {titulo}
       </h2>
-      <ul className="mt-3 space-y-2">
+      <ul className="mt-2 divide-y divide-borde">
         {materiales.map((m) => (
           <li key={m.id} className="flex items-center justify-between gap-3 text-sm">
             <span className="min-w-0 truncate text-tinta">
@@ -41,7 +41,7 @@ function MaterialesDelAlumno({ materiales, titulo = 'Materiales' }) {
               onClick={() => bajar(m)}
               disabled={bajando !== null}
               aria-label={`Bajar ${m.nombre}`}
-              className="inline-flex items-center gap-1.5 shrink-0 font-semibold text-verde-oscuro hover:underline disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 shrink-0 min-h-[44px] px-2 -mr-2 font-semibold text-verde-oscuro hover:underline disabled:opacity-50"
             >
               <Download className="w-4 h-4" aria-hidden="true" />
               {bajando === m.id ? 'Bajando…' : 'Bajar'}

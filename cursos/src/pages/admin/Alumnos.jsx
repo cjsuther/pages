@@ -44,9 +44,14 @@ function Alumnos({ curso }) {
     return <p className="text-sm text-tinta-media">Todavía nadie tiene este curso.</p>;
   }
 
+  // En el celular cada fila es una tarjeta y cada dato lleva su rótulo
+  // (data-rotulo); desde sm es una tabla común.
+  const celda = 'flex justify-between gap-4 py-0.5 sm:table-cell sm:px-4 sm:py-2 '
+    + 'before:content-[attr(data-rotulo)] before:font-semibold before:text-tinta-media sm:before:content-none';
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-tinta-media">
           {alumnos.filter((a) => a.estado === 'vigente').length} con acceso vigente de {alumnos.length}.
         </p>
@@ -56,9 +61,9 @@ function Alumnos({ curso }) {
         </button>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-borde">
-        <table className="w-full text-sm">
-          <thead className="bg-papel-hueso text-left text-tinta-media">
+      <div className="rounded-2xl border border-borde sm:overflow-x-auto">
+        <table className="block sm:table w-full text-sm">
+          <thead className="hidden sm:table-header-group bg-papel-hueso text-left text-tinta-media">
             <tr>
               <th className="px-4 py-2 font-semibold">Alumno</th>
               <th className="px-4 py-2 font-semibold">Estado</th>
@@ -67,17 +72,17 @@ function Alumnos({ curso }) {
               <th className="px-4 py-2 font-semibold">Avance</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-borde">
+          <tbody className="block sm:table-row-group divide-y divide-borde">
             {alumnos.map((a) => (
-              <tr key={a.id}>
-                <td className="px-4 py-2">
+              <tr key={a.id} className="block sm:table-row px-4 py-3 sm:p-0">
+                <td className="block pb-1 sm:table-cell sm:px-4 sm:py-2 min-w-0 break-words">
                   <span className="block font-semibold text-tinta">{a.nombre || a.email}</span>
                   <span className="block text-tinta-suave">{a.email}</span>
                 </td>
-                <td className="px-4 py-2">{ESTADOS[a.estado] || a.estado} · {ORIGENES[a.origen] || a.origen}</td>
-                <td className="px-4 py-2">{fecha(a.otorgado_en)}</td>
-                <td className="px-4 py-2">{a.vence_en ? fecha(a.vence_en) : 'De por vida'}</td>
-                <td className="px-4 py-2">{a.completadas} de {a.lecciones}</td>
+                <td className={celda} data-rotulo="Estado">{ESTADOS[a.estado] || a.estado} · {ORIGENES[a.origen] || a.origen}</td>
+                <td className={celda} data-rotulo="Desde">{fecha(a.otorgado_en)}</td>
+                <td className={celda} data-rotulo="Hasta">{a.vence_en ? fecha(a.vence_en) : 'De por vida'}</td>
+                <td className={celda} data-rotulo="Avance">{a.completadas} de {a.lecciones}</td>
               </tr>
             ))}
           </tbody>

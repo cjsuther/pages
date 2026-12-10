@@ -19,13 +19,13 @@ function Enlace({ href, children }) {
  */
 function GuiaDeVideo({ abierta = false }) {
   return (
-    <details open={abierta} className="rounded-2xl border border-borde bg-papel-hueso p-5 text-sm text-tinta-media">
-      <summary className="flex items-center gap-2 cursor-pointer font-semibold text-tinta">
+    <details open={abierta} className="rounded-2xl border border-borde bg-papel-hueso px-4 py-2 sm:px-5 sm:py-3 text-sm text-tinta-media break-words">
+      <summary className="flex items-center gap-2 min-h-[44px] cursor-pointer font-semibold text-tinta">
         <HelpCircle className="w-4 h-4" aria-hidden="true" />
         ¿Dónde subo mis videos?
       </summary>
 
-      <div className="mt-4 space-y-4">
+      <div className="mt-2 mb-3 space-y-4">
         <p>
           Rezon no guarda tus videos: los subís a tu propia cuenta de YouTube o Vimeo y acá pegás el link de cada
           clase. Nosotros los mostramos dentro de tu curso y sólo dejamos entrar a quien lo compró. Elegí según lo

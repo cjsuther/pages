@@ -7,7 +7,7 @@ import Temario from './Temario';
 import Materiales from './Materiales';
 import Alumnos from './Alumnos';
 import Portada from './Portada';
-import { BOTON, BOTON_SECUNDARIO, CAMPO, ETIQUETA, TARJETA } from './estilos';
+import { BOTON, BOTON_SECUNDARIO, CAMPO, CASILLA, CASILLA_INPUT, ETIQUETA, LINK_SUELTO, TARJETA } from './estilos';
 
 const ESTADOS = { borrador: 'Borrador', publicado: 'Publicado', archivado: 'Archivado' };
 const PESTANAS = [['contenido', 'Contenido'], ['materiales', 'Materiales'], ['alumnos', 'Alumnos']];
@@ -61,11 +61,11 @@ function DatosDelCurso({ curso, alActualizar }) {
           <input id="curso-acceso" className={CAMPO} inputMode="numeric" value={datos.acceso_dias} onChange={cambiar('acceso_dias')} />
         </div>
       </div>
-      <label className="flex items-center gap-2 text-sm text-tinta">
-        <input type="checkbox" checked={datos.cargos_al_comprador} onChange={cambiar('cargos_al_comprador')} />
+      <label className={CASILLA}>
+        <input type="checkbox" className={CASILLA_INPUT} checked={datos.cargos_al_comprador} onChange={cambiar('cargos_al_comprador')} />
         Las comisiones (Mercado Pago y Rezon.ar) las paga quien compra
       </label>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className={BOTON} disabled={Boolean(estado && estado.guardando)}>Guardar datos</button>
         {estado && estado.mensaje && <span role="status" className="text-sm text-verde-oscuro">{estado.mensaje}</span>}
         {estado && estado.error && <span role="alert" className="text-sm font-semibold text-red-700">{estado.error}</span>}
@@ -105,7 +105,7 @@ function EditorDeCurso() {
     return (
       <div className="space-y-4">
         <p role="alert" className="font-semibold text-red-700">{error}</p>
-        <Link to="/admin" className="text-sm font-semibold text-verde-oscuro hover:underline">Volver a mis cursos</Link>
+        <Link to="/admin" className={`${LINK_SUELTO} text-verde-oscuro hover:underline`}>Volver a mis cursos</Link>
       </div>
     );
   }
@@ -118,15 +118,15 @@ function EditorDeCurso() {
   const publicado = curso.estado === 'publicado';
 
   return (
-    <div className="space-y-8">
-      <Link to="/admin" className="inline-flex items-center gap-1 text-sm font-semibold text-tinta-media hover:text-verde-oscuro">
+    <div className="space-y-6 sm:space-y-8">
+      <Link to="/admin" className={`${LINK_SUELTO} text-tinta-media hover:text-verde-oscuro`}>
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         Cursos que das
       </Link>
 
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-tinta">{curso.titulo}</h1>
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold text-tinta break-words">{curso.titulo}</h1>
           <p className="mt-1 text-sm text-tinta-media">
             {ESTADOS[curso.estado] || curso.estado}
             {publicado && <> · <span className="break-all">{curso.url}</span></>}
@@ -156,7 +156,7 @@ function EditorDeCurso() {
       <Portada curso={curso} alActualizar={actualizar} />
 
       <div>
-        <div role="tablist" aria-label="Partes del curso" className="flex gap-2 border-b border-borde">
+        <div role="tablist" aria-label="Partes del curso" className="flex gap-1 sm:gap-2 border-b border-borde overflow-x-auto">
           {PESTANAS.map(([clave, nombre]) => (
             <button
               key={clave}
@@ -164,7 +164,7 @@ function EditorDeCurso() {
               role="tab"
               aria-selected={pestana === clave}
               onClick={() => setPestana(clave)}
-              className={`px-4 py-2 text-sm font-semibold border-b-2 -mb-px ${pestana === clave ? 'border-tinta text-tinta' : 'border-transparent text-tinta-media hover:text-tinta'}`}
+              className={`shrink-0 min-h-[44px] px-3 sm:px-4 py-2 text-sm font-semibold border-b-2 ${pestana === clave ? 'border-tinta text-tinta' : 'border-transparent text-tinta-media hover:text-tinta'}`}
             >
               {nombre}
             </button>

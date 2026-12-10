@@ -30,13 +30,13 @@ function MisCursos() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-3xl font-bold text-tinta">Mis cursos</h1>
+      <h1 className="text-2xl sm:text-3xl font-bold text-tinta">Mis cursos</h1>
 
       {error && <p role="alert" className="text-red-700">{error}</p>}
       {!error && cursos === null && <p className="text-tinta-media">Cargando…</p>}
 
       {cursos && cursos.length === 0 && (
-        <div className="rounded-2xl border border-borde bg-papel-hueso p-8 text-center">
+        <div className="rounded-2xl border border-borde bg-papel-hueso p-6 sm:p-8 text-center">
           <BookOpen className="w-8 h-8 mx-auto text-tinta-media" aria-hidden="true" />
           <p className="mt-4 font-semibold text-tinta">Todavía no tenés cursos.</p>
           <p className="mt-2 text-sm text-tinta-media">
@@ -57,9 +57,9 @@ function MisCursos() {
                 {c.portada_url && (
                   <img src={c.portada_url} alt="" className="w-full aspect-video object-cover bg-papel-hueso" />
                 )}
-                <div className="p-5 space-y-3">
+                <div className="p-4 sm:p-5 space-y-3">
                   <div>
-                    <h2 className="font-semibold text-tinta">{c.titulo}</h2>
+                    <h2 className="font-semibold text-tinta break-words">{c.titulo}</h2>
                     {c.pagina && <p className="text-sm text-tinta-media">{c.pagina}</p>}
                   </div>
                   <BarraDeProgreso completadas={c.completadas} lecciones={c.lecciones} />

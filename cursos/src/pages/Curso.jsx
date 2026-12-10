@@ -20,7 +20,7 @@ export function BotonDeCompra({ compra }) {
   return (
     <a
       href={compra.url}
-      className="inline-flex items-center gap-2 bg-tinta text-white font-semibold px-6 py-3 rounded-full hover:bg-verde-oscuro transition-colors"
+      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 min-h-[44px] text-center bg-tinta text-white font-semibold px-6 py-3 rounded-full hover:bg-verde-oscuro transition-colors"
     >
       <ShoppingBag className="w-5 h-5" aria-hidden="true" />
       {compra.precio > 0 ? `Comprar el curso · ${pesos(compra.precio)}` : 'Conseguir el curso gratis'}
@@ -82,7 +82,7 @@ function Curso() {
   const empezado = lecciones.some((l) => l.completada || l.segundos_vistos > 0);
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[1fr_20rem]">
+    <div className="grid gap-8 lg:gap-10 lg:grid-cols-[1fr_20rem]">
       <div className="space-y-8 min-w-0">
         {curso.portada_url && (
           <img src={curso.portada_url} alt="" className="w-full aspect-video object-cover rounded-2xl bg-papel-hueso" />
@@ -94,7 +94,7 @@ function Curso() {
               Lo ves como creador{curso.estado !== 'publicado' ? ' · borrador' : ''}
             </p>
           )}
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-tinta">{curso.titulo}</h1>
+          <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-tinta break-words">{curso.titulo}</h1>
           <Texto contenido={curso.descripcion} className="text-tinta-media" />
         </header>
 
@@ -102,7 +102,7 @@ function Curso() {
           {siguiente && (conAcceso || !compra) && (
             <Link
               to={`/c/${curso.slug}/leccion/${siguiente.id}`}
-              className="inline-flex items-center gap-2 bg-tinta text-white font-semibold px-6 py-3 rounded-full hover:bg-verde-oscuro transition-colors"
+              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 min-h-[44px] text-center bg-tinta text-white font-semibold px-6 py-3 rounded-full hover:bg-verde-oscuro transition-colors"
             >
               <PlayCircle className="w-5 h-5" aria-hidden="true" />
               {conAcceso ? (empezado ? 'Seguir el curso' : 'Empezar el curso') : 'Ver la vista previa'}
@@ -110,7 +110,7 @@ function Curso() {
           )}
           {!conAcceso && <BotonDeCompra compra={compra} />}
           {!conAcceso && siguiente && compra && (
-            <Link to={`/c/${curso.slug}/leccion/${siguiente.id}`} className="font-semibold text-verde-oscuro hover:underline">
+            <Link to={`/c/${curso.slug}/leccion/${siguiente.id}`} className="inline-flex items-center min-h-[44px] font-semibold text-verde-oscuro hover:underline">
               Ver la vista previa
             </Link>
           )}
@@ -123,9 +123,9 @@ function Curso() {
         <MaterialesDelAlumno materiales={materiales} titulo="Materiales del curso" />
       </div>
 
-      <aside className="space-y-6">
+      <aside className="space-y-6 min-w-0">
         {acceso && (
-          <div className="rounded-2xl border border-borde p-5 space-y-3">
+          <div className="rounded-2xl border border-borde p-4 sm:p-5 space-y-3">
             <BarraDeProgreso
               completadas={lecciones.filter((l) => l.completada).length}
               lecciones={lecciones.length}
