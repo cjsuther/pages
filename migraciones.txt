@@ -59,3 +59,4 @@ migration_oauth_cursos.sql
 migration_cursos.sql
 migration_cursos_fase3.sql
 migration_cursos_evaluaciones.sql
+migration_cursos_evaluaciones_2.sql

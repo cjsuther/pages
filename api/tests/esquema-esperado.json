@@ -132,7 +132,7 @@
         "opciones": "migration_cursos_evaluaciones.sql",
         "correcta": "migration_cursos_evaluaciones.sql",
         "explicacion": "migration_cursos_evaluaciones.sql",
-        "mostrar_correcta": "migration_cursos_evaluaciones.sql"
+        "mostrar_correcta": "migration_cursos_evaluaciones_2.sql"
     },
     "course_quiz_attempts": {
         "id": "migration_cursos_evaluaciones.sql",

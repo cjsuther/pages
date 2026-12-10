@@ -541,12 +541,24 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->darAcceso($this->alumnoId);
         $this->responder($this->alumnoId, $placa, [(string) $this->preguntasDe($placa)[0] => 1]);
 
-        foreach (Esquema::sentencias(file_get_contents(Esquema::raiz() . '/migration_cursos_evaluaciones.sql')) as $sentencia) {
-            $this->db->exec($sentencia);
+        foreach (['migration_cursos_evaluaciones.sql', 'migration_cursos_evaluaciones_2.sql'] as $archivo) {
+            foreach (Esquema::sentencias(file_get_contents(Esquema::raiz() . '/' . $archivo)) as $sentencia) {
+                $this->db->exec($sentencia);
+            }
         }
 
         $this->assertSame(2, (int) $this->valor('SELECT COUNT(*) FROM course_quizzes'));
         $this->assertSame(1, (int) $this->valor('SELECT COUNT(*) FROM course_quiz_attempts'));
         $this->assertSame('evaluacion', $this->valor('SELECT tipo FROM course_lessons WHERE id = ?', [$this->curso['evaluacion']]));
+        $this->assertSame(4, (int) $this->valor('SELECT COUNT(*) FROM course_questions WHERE mostrar_correcta = 1'),
+            'la columna nueva no pisa lo guardado');
+    }
+
+    public function testLaMigracionYaAplicadaNoSeToca()
+    {
+        // migration_cursos_evaluaciones.sql ya corre en producción: lo nuevo va en _2.
+        $sql = file_get_contents(Esquema::raiz() . '/migration_cursos_evaluaciones.sql');
+
+        $this->assertStringNotContainsString('mostrar_correcta', $sql);
     }
 }

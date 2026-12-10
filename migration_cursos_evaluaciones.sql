@@ -65,8 +65,7 @@ CREATE TABLE IF NOT EXISTS course_quizzes (
 --    'verdadero_falso'; Evaluaciones::TIPOS_DE_PREGUNTA). opciones y
 --    correcta son JSON escrito por la API: la lista de opciones y la
 --    respuesta correcta con la forma que pide cada tipo. La correcta y la
---    explicación nunca salen hacia el alumno antes de que conteste, y
---    después sólo si la pregunta tiene mostrar_correcta.
+--    explicación nunca salen hacia el alumno antes de que conteste.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS course_questions (
     id           INT AUTO_INCREMENT PRIMARY KEY,
@@ -77,16 +76,9 @@ CREATE TABLE IF NOT EXISTS course_questions (
     opciones     TEXT NULL,
     correcta     VARCHAR(255) NOT NULL,
     explicacion  TEXT NULL,
-    -- Si al terminar el intento el alumno ve si acertó, la correcta y la
-    -- explicación de esta pregunta; si no, sólo cuenta para el puntaje.
-    mostrar_correcta TINYINT(1) NOT NULL DEFAULT 1,
     KEY idx_pregunta_cuestionario (quiz_id, orden),
     CONSTRAINT fk_pregunta_cuestionario FOREIGN KEY (quiz_id) REFERENCES course_quizzes(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Por si esta migración ya se aplicó antes de sumar la columna (no hace nada si existe).
-ALTER TABLE course_questions
-    ADD COLUMN IF NOT EXISTS mostrar_correcta TINYINT(1) NOT NULL DEFAULT 1 AFTER explicacion;
 
 -- ---------------------------------------------------------------------------
 -- 4. Intentos: cada vez que el alumno contesta, con sus respuestas y puntaje.
