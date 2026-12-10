@@ -30,12 +30,13 @@ function Pregunta({ pregunta, numero, valor, alElegir, deshabilitada, resultado 
 
   return (
     <fieldset className="space-y-2">
-      <legend className="font-semibold text-tinta">
+      <legend className="mb-1 font-semibold text-tinta break-words">
         {numero ? `${numero}. ` : ''}{pregunta.enunciado}
       </legend>
       {opciones.map(([v, texto]) => (
-        <label key={String(v)} className="flex items-center gap-2 text-sm text-tinta">
+        <label key={String(v)} className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-xl border border-borde px-3 py-2 text-sm text-tinta has-[:checked]:border-tinta has-[:checked]:bg-papel-hueso">
           <input
+            className="h-5 w-5 shrink-0"
             type="radio"
             name={nombre}
             checked={valor === v}
@@ -131,7 +132,7 @@ function Cuestionario({ cuestionario, alResultado, alSeguir, textoSeguir = 'Segu
   const puedeReintentar = esEvaluacion && resultado && !resultado.aprobado && !bloqueado;
 
   return (
-    <section aria-labelledby={idTitulo} className="space-y-4">
+    <section aria-labelledby={idTitulo} className="space-y-4 min-w-0 break-words">
       <header className="space-y-1">
         <h2 id={idTitulo} className="text-lg font-bold text-tinta">{titulo}</h2>
         {esEvaluacion && (
@@ -169,7 +170,7 @@ function Cuestionario({ cuestionario, alResultado, alSeguir, textoSeguir = 'Segu
             <button
               type="submit"
               disabled={!completas || enviando}
-              className="inline-flex items-center gap-2 bg-tinta text-white text-sm font-semibold px-5 py-2.5 rounded-full hover:bg-verde-oscuro disabled:opacity-50"
+              className="inline-flex items-center gap-2 bg-tinta text-white text-sm font-semibold min-h-[44px] px-5 py-2.5 rounded-full hover:bg-verde-oscuro disabled:opacity-50"
             >
               {esEvaluacion ? 'Entregar' : 'Responder'}
             </button>
@@ -214,20 +215,20 @@ function Cuestionario({ cuestionario, alResultado, alSeguir, textoSeguir = 'Segu
       <div className="flex flex-wrap gap-2">
         {puedeReintentar && (
           <button type="button" onClick={reintentar}
-            className="inline-flex items-center gap-2 bg-tinta text-white text-sm font-semibold px-5 py-2.5 rounded-full hover:bg-verde-oscuro">
+            className="inline-flex items-center gap-2 bg-tinta text-white text-sm font-semibold min-h-[44px] px-5 py-2.5 rounded-full hover:bg-verde-oscuro">
             <RotateCcw className="w-4 h-4" aria-hidden="true" />
             Intentar de nuevo
           </button>
         )}
         {alRepasar && esEvaluacion && !resuelto && (resultado || bloqueado) && (
           <button type="button" onClick={alRepasar}
-            className="inline-flex items-center gap-2 border border-borde-fuerte text-tinta text-sm font-semibold px-5 py-2.5 rounded-full hover:border-tinta">
+            className="inline-flex items-center gap-2 border border-borde-fuerte text-tinta text-sm font-semibold min-h-[44px] px-5 py-2.5 rounded-full hover:border-tinta">
             Volver a ver el video
           </button>
         )}
         {alSeguir && resuelto && (
           <button type="button" onClick={() => alSeguir(cuestionario.id)}
-            className="inline-flex items-center gap-2 bg-tinta text-white text-sm font-semibold px-5 py-2.5 rounded-full hover:bg-verde-oscuro">
+            className="inline-flex items-center gap-2 bg-tinta text-white text-sm font-semibold min-h-[44px] px-5 py-2.5 rounded-full hover:bg-verde-oscuro">
             {textoSeguir}
           </button>
         )}

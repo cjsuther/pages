@@ -16,7 +16,8 @@ export const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya
  * ejemplo, la bloquea una extensión), el video se ve igual pero no se mide.
  *
  * Las placas (`cuestionarios`, §6.9): al llegar a su segundo (o al final) el
- * video se pausa y la pregunta aparece encima. No se puede adelantar más
+ * video se pausa y la pregunta aparece en un panel al lado o debajo del
+ * video (nunca encima). No se puede adelantar más
  * allá de una placa sin resolver: el vigilante vuelve el video a ella, y esa
  * posición no llega a `alProgreso`. `alResolver(respuesta, cuestionario)`
  * avisa cada vez que el alumno contesta.
@@ -31,6 +32,26 @@ function Reproductor({
   const llamadas = useRef({});
   llamadas.current = { alListo, alProgreso, alPausa, alFin, alError, alResolver };
   const iniciales = useRef(cuestionarios);
+  const panel = useRef(null);
+  const placaId = placa ? placa.id : null;
+
+  // Al abrir una placa, el panel queda a la vista (en el celular está debajo
+  // del video) y recibe el foco, para teclado y lectores de pantalla.
+  useEffect(() => {
+    const el = panel.current;
+
+    if (!placaId || !el) {
+      return;
+    }
+
+    const quieto = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: quieto ? 'auto' : 'smooth', block: 'nearest' });
+    }
+
+    el.focus({ preventScroll: true });
+  }, [placaId]);
   const pendientesIniciales = (iniciales.current || []).filter((c) => !resuelta(c));
   // El inicio vale para el primer src: cambiarlo después recargaría el video.
   const [desde] = useState(inicio);
@@ -168,25 +189,41 @@ function Reproductor({
     );
   }
 
+  const etiquetaDelPanel = placa && placa.tipo === 'evaluacion' ? 'Evaluación sobre el video' : 'Pregunta sobre el video';
+
   return (
     <div className="space-y-2">
-      {/* YouTube pide un reproductor de al menos 200 × 200 px: a lo ancho, 16:9. */}
-      <div className="relative w-full aspect-video min-h-[200px] overflow-hidden rounded-2xl bg-tinta">
-        <iframe
-          ref={iframe}
-          src={src}
-          title={titulo ? `Video: ${titulo}` : 'Video de la lección'}
-          className="absolute inset-0 w-full h-full"
-          allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-          allowFullScreen
-        />
+      {/*
+        La placa va en un panel debajo del video, nunca encima: los términos de
+        YouTube no dejan tapar su reproductor (decisión de Cristian, 10/12/2026).
+        Tampoco al lado: en escritorio la columna de la lección mide ~615 px
+        (el temario va a la derecha) y con el panel al costado el video quedaba
+        de 250 px. Vimeo usa el mismo panel, para que se vea igual con los dos.
+        grid-cols-1 (minmax(0,1fr)) para que un enunciado largo no estire la
+        columna más allá de la pantalla.
+      */}
+      <div className={placa ? 'grid grid-cols-1 gap-4' : ''}>
+        {/* YouTube pide un reproductor de al menos 200 × 200 px: a lo ancho, 16:9. */}
+        <div className="relative w-full aspect-video min-h-[200px] overflow-hidden rounded-2xl bg-tinta">
+          <iframe
+            ref={iframe}
+            src={src}
+            title={titulo ? `Video: ${titulo}` : 'Video de la lección'}
+            className="absolute inset-0 w-full h-full"
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+            allowFullScreen
+          />
+        </div>
         {placa && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={placa.tipo === 'evaluacion' ? 'Evaluación sobre el video' : 'Pregunta sobre el video'}
-            className="absolute inset-0 overflow-y-auto bg-white/95 p-4 sm:p-8"
+          <aside
+            ref={panel}
+            tabIndex={-1}
+            aria-label={etiquetaDelPanel}
+            className="min-w-0 rounded-2xl border-2 border-tinta bg-white p-4 sm:p-6 break-words focus:outline-none"
           >
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-tinta-media">
+              El video está en pausa: contestá para seguir
+            </p>
             <Cuestionario
               key={placa.id}
               cuestionario={placa}
@@ -200,7 +237,7 @@ function Reproductor({
               alSeguir={(id) => vigilante.current.resolver(id)}
               alRepasar={() => vigilante.current.repasar()}
             />
-          </div>
+          </aside>
         )}
       </div>
       {estado === 'sin_api' && (

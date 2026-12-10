@@ -181,7 +181,7 @@ function Leccion() {
     ? leccion.cuestionarios[0] : null;
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[1fr_20rem]">
+    <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="space-y-6 min-w-0">
         <Link to={`/c/${curso.slug}`} className="inline-flex items-center gap-1 text-sm font-semibold text-tinta-media hover:text-verde-oscuro">
           <ArrowLeft className="w-4 h-4" aria-hidden="true" />

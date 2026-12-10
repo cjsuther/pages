@@ -262,6 +262,8 @@ function apiDelAlumno({ datos = curso(), leccion = leccionDeVideo(), responder, 
 describe('placas sobre el video', () => {
   it('YouTube: al adelantar más allá, vuelve, pausa y pregunta; corrige la API y sigue', async () => {
     conSesion();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
     const players = simularYouTube({ duracion: 600 });
     const pedidos = apiDelAlumno({
       responder: {
@@ -277,19 +279,25 @@ describe('placas sobre el video', () => {
 
     await waitFor(() => expect(players).toHaveLength(1));
     const p = players[0];
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: /sobre el video/ })).not.toBeInTheDocument();
 
     p.tiempo = 10;
     act(() => p.eventos.onStateChange({ data: 1 }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: /sobre el video/ })).not.toBeInTheDocument();
 
     // Adelanta a 5:00: vuelve a 0:30 y aparece la pregunta encima del video.
     p.tiempo = 300;
     act(() => p.eventos.onStateChange({ data: 1 }));
     expect(p.seekTo).toHaveBeenCalledWith(30, true);
     expect(p.pauseVideo).toHaveBeenCalled();
-    const dialogo = await screen.findByRole('dialog', { name: 'Pregunta sobre el video' });
+    const dialogo = await screen.findByRole('complementary', { name: 'Pregunta sobre el video' });
     expect(within(dialogo).getByText('¿Qué nota es?')).toBeInTheDocument();
+    // Al lado o debajo del video, nunca encima: el contenedor del iframe no lo tiene adentro.
+    const marcoDelVideo = screen.getByTitle('Video: La mano izquierda').parentElement;
+    expect(marcoDelVideo.contains(dialogo)).toBe(false);
+    expect(dialogo.compareDocumentPosition(marcoDelVideo) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest' });
+    expect(document.activeElement).toBe(dialogo);
     expect(within(dialogo).getByRole('button', { name: 'Responder' })).toBeDisabled();
 
     fireEvent.click(within(dialogo).getByLabelText('Mi'));
@@ -300,7 +308,7 @@ describe('placas sobre el video', () => {
     expect(cuerpoDe(pedidos.find((x) => x.clave === 'POST cursos/responder.php'))).toEqual({ cuestionario_id: 50, respuestas: { 501: 2 } });
 
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Seguir viendo' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: /sobre el video/ })).not.toBeInTheDocument();
     expect(p.playVideo).toHaveBeenCalled();
 
     // Lo de 5:00 no contó como visto: el avance que se guarda es el de antes de la placa.
@@ -308,6 +316,7 @@ describe('placas sobre el video', () => {
     await waitFor(() => expect(pedidos.some((x) => x.clave === 'POST cursos/progreso.php')).toBe(true));
     expect(cuerpoDe(pedidos.find((x) => x.clave === 'POST cursos/progreso.php')).segundos).toBeLessThan(31);
     act(() => p.eventos.onStateChange({ data: 0 }));
+    delete Element.prototype.scrollIntoView;
   });
 
   it('Vimeo: la evaluación del final, sin aprobar, deja reintentar y sale de pantalla completa', async () => {
@@ -344,10 +353,10 @@ describe('placas sobre el video', () => {
       await esperar();
 
       act(() => players[0].eventos.timeupdate({ seconds: 590, duration: 600 }));
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('complementary', { name: /sobre el video/ })).not.toBeInTheDocument();
       act(() => players[0].eventos.ended());
 
-      const dialogo = await screen.findByRole('dialog', { name: 'Evaluación sobre el video' });
+      const dialogo = await screen.findByRole('complementary', { name: 'Evaluación sobre el video' });
       expect(salir).toHaveBeenCalled();
       expect(within(dialogo).getByText('Para aprobar necesitás 70% de respuestas correctas. Te quedan 2 intentos.')).toBeInTheDocument();
 
@@ -371,7 +380,7 @@ describe('placas sobre el video', () => {
       // Aprobó: la lección queda completada y el temario se vuelve a pedir (se desbloquea lo que sigue).
       expect(await screen.findByText('Completada', { selector: 'p' })).toBeInTheDocument();
       fireEvent.click(within(dialogo).getByRole('button', { name: 'Seguir viendo' }));
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByRole('complementary', { name: /sobre el video/ })).not.toBeInTheDocument();
     } finally {
       delete document.fullscreenElement;
       delete document.exitFullscreen;
@@ -389,13 +398,13 @@ describe('placas sobre el video', () => {
     players[0].tiempo = 31;
     act(() => players[0].eventos.onStateChange({ data: 1 }));
 
-    const dialogo = await screen.findByRole('dialog');
+    const dialogo = await screen.findByRole('complementary', { name: /sobre el video/ });
     expect(within(dialogo).getByRole('alert')).toHaveTextContent('Usaste todos tus intentos');
     expect(within(dialogo).queryByRole('button', { name: 'Entregar' })).not.toBeInTheDocument();
 
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Volver a ver el video' }));
     expect(players[0].seekTo).toHaveBeenLastCalledWith(0, true);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: /sobre el video/ })).not.toBeInTheDocument();
     act(() => players[0].eventos.onStateChange({ data: 0 }));
   });
 
@@ -423,7 +432,7 @@ describe('placas sobre el video', () => {
     act(() => players[0].eventos.onStateChange({ data: 1 }));
     act(() => players[0].eventos.onStateChange({ data: 0 }));
 
-    const dialogo = await screen.findByRole('dialog');
+    const dialogo = await screen.findByRole('complementary', { name: /sobre el video/ });
     const progresos = () => pedidos.filter((x) => x.clave === 'POST cursos/progreso.php');
     await waitFor(() => expect(progresos().length).toBeGreaterThan(0));
     await esperar();
@@ -452,7 +461,7 @@ describe('placas sobre el video', () => {
     players[0].tiempo = 30;
     act(() => players[0].eventos.onStateChange({ data: 1 }));
 
-    const dialogo = await screen.findByRole('dialog');
+    const dialogo = await screen.findByRole('complementary', { name: /sobre el video/ });
     fireEvent.click(within(dialogo).getByLabelText('Do'));
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Responder' }));
 
@@ -476,13 +485,13 @@ describe('placas sobre el video', () => {
     players[0].tiempo = 30;
     act(() => players[0].eventos.onStateChange({ data: 1 }));
 
-    const dialogo = await screen.findByRole('dialog');
+    const dialogo = await screen.findByRole('complementary', { name: /sobre el video/ });
     fireEvent.click(within(dialogo).getByLabelText('Do'));
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Responder' }));
 
     expect(await within(dialogo).findByText('Estás probando tu curso: esta respuesta no se guarda.')).toBeInTheDocument();
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Seguir viendo' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: /sobre el video/ })).not.toBeInTheDocument();
     act(() => players[0].eventos.onStateChange({ data: 0 }));
   });
 
@@ -498,13 +507,13 @@ describe('placas sobre el video', () => {
     players[0].tiempo = 30;
     act(() => players[0].eventos.onStateChange({ data: 1 }));
 
-    const dialogo = await screen.findByRole('dialog');
+    const dialogo = await screen.findByRole('complementary', { name: /sobre el video/ });
     fireEvent.click(within(dialogo).getByLabelText('Do'));
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Responder' }));
 
     expect(await within(dialogo).findByText('Ya contestaste esta pregunta.', { selector: '[role="alert"]' })).toBeInTheDocument();
     fireEvent.click(within(dialogo).getByRole('button', { name: 'Seguir viendo' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: /sobre el video/ })).not.toBeInTheDocument();
     act(() => players[0].eventos.onStateChange({ data: 0 }));
   });
 });
