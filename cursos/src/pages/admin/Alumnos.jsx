@@ -46,7 +46,7 @@ function ResultadoDeEvaluacion({ evaluacion, alHabilitar }) {
       <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-full ${color}`}>{estado}</span>
       {evaluacion.intentos > 0 && <span className="ml-2 text-xs text-tinta-suave">{intentos}</span>}
       {evaluacion.bloqueado && (
-        <button type="button" className="block text-xs font-semibold text-verde-oscuro hover:underline" onClick={alHabilitar}>
+        <button type="button" className="block min-h-[44px] text-xs font-semibold text-verde-oscuro hover:underline" onClick={alHabilitar}>
           Habilitar un intento más
         </button>
       )}
@@ -99,11 +99,15 @@ function Alumnos({ curso }) {
   }
 
   const conEvaluaciones = alumnos.some((a) => (a.evaluaciones && a.evaluaciones.length) || (a.preguntas && a.preguntas.total));
+  // En el celular cada fila es una tarjeta y cada dato lleva su rótulo
+  // (data-rotulo); desde sm es una tabla común.
+  const celda = 'flex justify-between gap-4 py-0.5 sm:table-cell sm:px-4 sm:py-2 '
+    + 'before:content-[attr(data-rotulo)] before:font-semibold before:text-tinta-media sm:before:content-none';
 
   return (
     <div className="space-y-4">
       {error && <p role="alert" className="text-sm font-semibold text-red-700">{error}</p>}
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-tinta-media">
           {alumnos.filter((a) => a.estado === 'vigente').length} con acceso vigente de {alumnos.length}.
         </p>
@@ -113,9 +117,9 @@ function Alumnos({ curso }) {
         </button>
       </div>
 
-      <div className="overflow-x-auto rounded-2xl border border-borde">
-        <table className="w-full text-sm">
-          <thead className="bg-papel-hueso text-left text-tinta-media">
+      <div className="rounded-2xl border border-borde sm:overflow-x-auto">
+        <table className="block sm:table w-full text-sm">
+          <thead className="hidden sm:table-header-group bg-papel-hueso text-left text-tinta-media">
             <tr>
               <th className="px-4 py-2 font-semibold">Alumno</th>
               <th className="px-4 py-2 font-semibold">Estado</th>
@@ -125,19 +129,21 @@ function Alumnos({ curso }) {
               {conEvaluaciones && <th className="px-4 py-2 font-semibold">Evaluaciones</th>}
             </tr>
           </thead>
-          <tbody className="divide-y divide-borde">
+          <tbody className="block sm:table-row-group divide-y divide-borde">
             {alumnos.map((a) => (
-              <tr key={a.id}>
-                <td className="px-4 py-2">
+              <tr key={a.id} className="block sm:table-row px-4 py-3 sm:p-0">
+                <td className="block pb-1 sm:table-cell sm:px-4 sm:py-2 min-w-0 break-words">
                   <span className="block font-semibold text-tinta">{a.nombre || a.email}</span>
                   <span className="block text-tinta-suave">{a.email}</span>
                 </td>
-                <td className="px-4 py-2">{ESTADOS[a.estado] || a.estado} · {ORIGENES[a.origen] || a.origen}</td>
-                <td className="px-4 py-2">{fecha(a.otorgado_en)}</td>
-                <td className="px-4 py-2">{a.vence_en ? fecha(a.vence_en) : 'De por vida'}</td>
-                <td className="px-4 py-2">{a.completadas} de {a.lecciones}</td>
+                <td className={celda} data-rotulo="Estado">{ESTADOS[a.estado] || a.estado} · {ORIGENES[a.origen] || a.origen}</td>
+                <td className={celda} data-rotulo="Desde">{fecha(a.otorgado_en)}</td>
+                <td className={celda} data-rotulo="Hasta">{a.vence_en ? fecha(a.vence_en) : 'De por vida'}</td>
+                <td className={celda} data-rotulo="Avance">{a.completadas} de {a.lecciones}</td>
                 {conEvaluaciones && (
-                  <td className="px-4 py-2 align-top">
+                  // En el celular el rótulo va arriba: la lista de evaluaciones no entra al costado.
+                  <td data-rotulo="Evaluaciones"
+                    className="block pt-2 sm:table-cell sm:px-4 sm:py-2 sm:align-top before:block before:mb-1 before:content-[attr(data-rotulo)] before:font-semibold before:text-tinta-media sm:before:content-none">
                     <ul className="space-y-2">
                       {(a.evaluaciones || []).map((e) => (
                         <ResultadoDeEvaluacion key={e.cuestionario_id} evaluacion={e} alHabilitar={() => habilitar(a, e)} />

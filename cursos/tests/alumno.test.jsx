@@ -91,7 +91,7 @@ describe('mis cursos', () => {
     expect(document.title).toBe('Mis cursos · Cursos de Rezon.ar');
     // El marco lleva a los cursos del alumno y a los que da.
     expect(screen.getByRole('link', { name: 'Mis cursos' })).toHaveAttribute('href', '/mis-cursos');
-    expect(screen.getByRole('link', { name: 'Cursos que das' })).toHaveAttribute('href', '/admin');
+    expect(screen.getByRole('link', { name: 'Administrar cursos' })).toHaveAttribute('href', '/admin');
   });
 
   it('sin cursos lo explica', async () => {

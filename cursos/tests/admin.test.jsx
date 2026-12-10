@@ -105,16 +105,13 @@ describe('entrar al editor', () => {
 // ============================================================ mis cursos
 
 describe('/admin', () => {
-  it('lista las páginas con sus cursos y crea uno nuevo', async () => {
+  const DOS_PAGINAS = { paginas: [{ id: 5, titulo: 'La Sala', url_slug: 'la-sala', cursos: 1 }, { id: 6, titulo: 'Otra', url_slug: 'otra', cursos: 0 }] };
+
+  it('lista sólo las páginas con cursos, con el alta arriba del listado', async () => {
     conSesion();
     const pedidos = simularApi({
-      'GET cursos/admin/paginas.php': { body: { paginas: [{ id: 5, titulo: 'La Sala', url_slug: 'la-sala', cursos: 1 }, { id: 6, titulo: 'Otra', url_slug: 'otra', cursos: 0 }] } },
-      'GET cursos/admin/cursos.php': (url) => (url.searchParams.get('page_id') === '5'
-        ? { body: { cursos: [{ id: 3, titulo: 'Guitarra desde cero', estado: 'publicado', precio: 10000 }] } }
-        : url.searchParams.get('page_id') === '6'
-          ? { body: { cursos: [] } }
-          : { body: cursoDePrueba({ curso: { id: 9, titulo: 'Canto' } }) }),
-      'POST cursos/admin/cursos.php': { status: 201, body: cursoDePrueba({ curso: { id: 9, titulo: 'Canto' } }) },
+      'GET cursos/admin/paginas.php': { body: DOS_PAGINAS },
+      'GET cursos/admin/cursos.php': { body: { cursos: [{ id: 3, titulo: 'Guitarra desde cero', estado: 'publicado', precio: 10000 }] } },
     });
 
     abrir('/admin');
@@ -122,30 +119,113 @@ describe('/admin', () => {
     const curso = await screen.findByRole('link', { name: /Guitarra desde cero/ });
     expect(curso).toHaveAttribute('href', '/admin/cursos/3');
     expect(curso).toHaveTextContent('Publicado · $ 10.000');
-    expect(await screen.findByText('Todavía no tiene cursos.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'La Sala' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Otra' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Todavía no/)).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Página'), { target: { value: '6' } });
-    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'Canto' } });
-    fireEvent.change(screen.getByLabelText('Precio (vacío = gratis)'), { target: { value: '5000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Crear curso' }));
+    // La página sin cursos ni se consulta.
+    const consultadas = pedidos.filter((p) => p.clave === 'GET cursos/admin/cursos.php').map((p) => p.url.searchParams.get('page_id'));
+    expect(consultadas).toEqual(['5']);
+
+    // El alta está cerrada y su botón va antes que el listado.
+    expect(screen.queryByRole('form', { name: 'Nuevo curso' })).not.toBeInTheDocument();
+    const boton = screen.getByRole('button', { name: 'Crear nuevo curso' });
+    expect(boton.compareDocumentPosition(curso) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('una página que dice tener cursos pero vuelve vacía tampoco se lista', async () => {
+    conSesion();
+    simularApi({
+      'GET cursos/admin/paginas.php': { body: { paginas: [{ id: 5, titulo: 'La Sala', url_slug: 'la-sala', cursos: 1 }] } },
+      'GET cursos/admin/cursos.php': { body: { cursos: [] } },
+    });
+
+    abrir('/admin');
+
+    expect(await screen.findByText('Todavía no creaste ningún curso.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'La Sala' })).not.toBeInTheDocument();
+  });
+
+  it('crea el primer curso de una página sin cursos eligiéndola arriba', async () => {
+    conSesion();
+    const pedidos = simularApi({
+      'GET cursos/admin/paginas.php': { body: DOS_PAGINAS },
+      'GET cursos/admin/cursos.php': (url) => (url.searchParams.get('page_id') === '5'
+        ? { body: { cursos: [{ id: 3, titulo: 'Guitarra desde cero', estado: 'borrador', precio: 0 }] } }
+        : { body: cursoDePrueba({ curso: { id: 9, titulo: 'Canto' } }) }),
+      'POST cursos/admin/cursos.php': { status: 201, body: cursoDePrueba({ curso: { id: 9, titulo: 'Canto' } }) },
+    });
+
+    abrir('/admin');
+    expect(await screen.findByRole('link', { name: /Guitarra desde cero/ })).toHaveTextContent('Borrador · Gratis');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crear nuevo curso' }));
+    const form = screen.getByRole('form', { name: 'Nuevo curso' });
+    expect(screen.queryByRole('button', { name: 'Crear nuevo curso' })).not.toBeInTheDocument();
+
+    // Se puede elegir cualquier página que administra, también la que no tiene cursos.
+    const pagina = within(form).getByLabelText('Página');
+    expect(within(pagina).getAllByRole('option').map((o) => o.textContent)).toEqual(['La Sala', 'Otra']);
+    expect(pagina).toHaveValue('5');
+
+    fireEvent.change(pagina, { target: { value: '6' } });
+    fireEvent.change(within(form).getByLabelText('Título'), { target: { value: 'Canto' } });
+    fireEvent.change(within(form).getByLabelText('Precio (vacío = gratis)'), { target: { value: '5000' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Crear curso' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Canto' })).toBeInTheDocument();
     expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/cursos.php'))).toEqual({ page_id: 6, titulo: 'Canto', precio: '5000' });
   });
 
-  it('muestra el error al crear', async () => {
+  it('el alta se puede cancelar y volver a abrir', async () => {
     conSesion();
     simularApi({
+      'GET cursos/admin/paginas.php': { body: DOS_PAGINAS },
+      'GET cursos/admin/cursos.php': { body: { cursos: [{ id: 3, titulo: 'Guitarra desde cero', estado: 'raro', precio: 0 }] } },
+    });
+
+    abrir('/admin');
+    expect(await screen.findByRole('link', { name: /Guitarra desde cero/ })).toHaveTextContent('raro · Gratis');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Crear nuevo curso' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+    expect(screen.queryByRole('form', { name: 'Nuevo curso' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crear nuevo curso' })).toBeInTheDocument();
+  });
+
+  it('sin ningún curso, el alta ya está abierta; con una sola página no pide elegirla', async () => {
+    conSesion();
+    const pedidos = simularApi({
       'GET cursos/admin/paginas.php': { body: { paginas: [{ id: 5, titulo: 'La Sala', url_slug: 'la-sala', cursos: 0 }] } },
-      'GET cursos/admin/cursos.php': { body: { cursos: [] } },
       'POST cursos/admin/cursos.php': { status: 400, body: { error: 'El precio tiene que ser un número igual o mayor que 0.' } },
     });
 
     abrir('/admin');
-    fireEvent.change(await screen.findByLabelText('Título'), { target: { value: 'Canto' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Crear curso' }));
+
+    const form = await screen.findByRole('form', { name: 'Nuevo curso' });
+    expect(screen.getByText('Todavía no creaste ningún curso.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'La Sala' })).not.toBeInTheDocument();
+    expect(within(form).queryByLabelText('Página')).not.toBeInTheDocument();
+    expect(within(form).queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
+    expect(pedidos.some((p) => p.clave === 'GET cursos/admin/cursos.php')).toBe(false);
+
+    fireEvent.change(within(form).getByLabelText('Título'), { target: { value: 'Canto' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Crear curso' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('El precio tiene que ser');
+    expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/cursos.php'))).toEqual({ page_id: 5, titulo: 'Canto', precio: '' });
+  });
+
+  it('sin páginas no ofrece crear', async () => {
+    conSesion();
+    simularApi({ 'GET cursos/admin/paginas.php': { body: { paginas: [] } } });
+
+    abrir('/admin');
+
+    expect(await screen.findByText(/necesitás una página/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Crear nuevo curso' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Nuevo curso' })).not.toBeInTheDocument();
   });
 
   it('si no puede cargar las páginas lo dice', async () => {

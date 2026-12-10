@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ClipboardCheck, HelpCircle, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { api } from '../../api/cliente';
 import { aSegundos, momento } from '../../video/placas';
-import { BOTON, BOTON_ICONO, BOTON_SECUNDARIO, CAMPO, ETIQUETA } from './estilos';
+import { BOTON, BOTON_ICONO, BOTON_SECUNDARIO, CAMPO, CASILLA, CASILLA_INPUT, ETIQUETA } from './estilos';
 
 export const MINIMO_POR_DEFECTO = 70;
 
@@ -104,10 +104,10 @@ function EditorDeUnaPregunta({ pregunta, numero, alCambiar, alQuitar }) {
       </div>
 
       {pregunta.tipo === 'verdadero_falso' ? (
-        <div className="flex gap-4 text-sm text-tinta" role="radiogroup" aria-label={`Respuesta correcta de la pregunta ${numero}`}>
+        <div className="flex flex-wrap gap-x-4 text-sm text-tinta" role="radiogroup" aria-label={`Respuesta correcta de la pregunta ${numero}`}>
           {[[true, 'Verdadero'], [false, 'Falso']].map(([v, texto]) => (
-            <label key={texto} className="flex items-center gap-2">
-              <input type="radio" name={`${id}-correcta`} checked={pregunta.correcta === v} onChange={() => cambiar({ correcta: v })} />
+            <label key={texto} className={CASILLA}>
+              <input type="radio" className={CASILLA_INPUT} name={`${id}-correcta`} checked={pregunta.correcta === v} onChange={() => cambiar({ correcta: v })} />
               {texto} es la correcta
             </label>
           ))}
@@ -118,7 +118,7 @@ function EditorDeUnaPregunta({ pregunta, numero, alCambiar, alQuitar }) {
           {pregunta.opciones.map((o, i) => (
             // eslint-disable-next-line react/no-array-index-key
             <div key={i} className="flex items-center gap-2">
-              <input type="radio" name={`${id}-correcta`} aria-label={`La opción ${i + 1} es la correcta`}
+              <input type="radio" className="h-5 w-5 shrink-0" name={`${id}-correcta`} aria-label={`La opción ${i + 1} es la correcta`}
                 checked={pregunta.correcta === i} onChange={() => cambiar({ correcta: i })} />
               <input className={CAMPO} aria-label={`Opción ${i + 1} de la pregunta ${numero}`} value={o} maxLength={300} required
                 onChange={(e) => cambiar({ opciones: pregunta.opciones.map((x, j) => (j === i ? e.target.value : x)) })} />
@@ -146,8 +146,8 @@ function EditorDeUnaPregunta({ pregunta, numero, alCambiar, alQuitar }) {
           onChange={(e) => cambiar({ explicacion: e.target.value })} />
       </div>
 
-      <label className="flex items-start gap-2 text-sm text-tinta">
-        <input type="checkbox" className="mt-1" checked={pregunta.mostrar_correcta !== false}
+      <label className={CASILLA}>
+        <input type="checkbox" className={CASILLA_INPUT} checked={pregunta.mostrar_correcta !== false}
           onChange={(e) => cambiar({ mostrar_correcta: e.target.checked })} />
         <span>
           Al terminar, mostrarle al alumno si acertó, cuál era la respuesta correcta y la explicación
@@ -200,7 +200,7 @@ function FormularioDeCuestionario({ leccion, cuestionario, alGuardar, alCerrar }
   const nombre = esLeccionDeEvaluacion ? 'evaluación' : 'placa';
 
   return (
-    <form onSubmit={guardar} className="space-y-4 rounded-2xl border border-borde-fuerte bg-white p-5"
+    <form onSubmit={guardar} className="space-y-4 rounded-2xl border border-borde-fuerte bg-white p-3 sm:p-5"
       aria-label={cuestionario ? `Editar ${nombre}` : `Nueva ${nombre}`}>
       {!esLeccionDeEvaluacion && (
         <div className="grid gap-4 sm:grid-cols-2">
@@ -215,8 +215,8 @@ function FormularioDeCuestionario({ leccion, cuestionario, alGuardar, alCerrar }
             <label htmlFor="placa-momento" className={ETIQUETA}>¿En qué momento del video?</label>
             <input id="placa-momento" className={CAMPO} placeholder="3:20" value={f.momento} disabled={f.alFinal}
               onChange={(e) => cambiar({ momento: e.target.value })} />
-            <label className="mt-2 flex items-center gap-2 text-sm text-tinta">
-              <input type="checkbox" checked={f.alFinal} onChange={(e) => cambiar({ alFinal: e.target.checked })} />
+            <label className={`mt-1 ${CASILLA}`}>
+              <input type="checkbox" className={CASILLA_INPUT} checked={f.alFinal} onChange={(e) => cambiar({ alFinal: e.target.checked })} />
               Al final del video
             </label>
           </div>
@@ -274,7 +274,7 @@ function FormularioDeCuestionario({ leccion, cuestionario, alGuardar, alCerrar }
 
       {error && <p role="alert" className="text-sm font-semibold text-red-700">{error}</p>}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button type="submit" className={BOTON} disabled={ocupado}>Guardar {nombre}</button>
         <button type="button" className={BOTON_SECUNDARIO} onClick={alCerrar}>Cancelar</button>
       </div>
@@ -320,7 +320,7 @@ function EditorDePreguntas({ leccion }) {
   const titulo = esLeccionDeEvaluacion ? 'Preguntas de la evaluación' : 'Placas sobre el video';
 
   return (
-    <section aria-label={titulo} className="space-y-3 rounded-2xl border border-borde bg-papel-hueso p-5">
+    <section aria-label={titulo} className="space-y-3 rounded-2xl border border-borde bg-papel-hueso p-3 sm:p-5">
       <header>
         <h4 className="font-semibold text-tinta">{titulo}</h4>
         <p className="text-sm text-tinta-media">

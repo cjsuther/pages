@@ -5,7 +5,7 @@ import PruebaDeVideo from '../../components/PruebaDeVideo';
 import EditorDePreguntas from './EditorDePreguntas';
 import GuiaDeVideo from '../../components/GuiaDeVideo';
 import { mismoVideo } from '../../video/videos';
-import { BOTON, BOTON_SECUNDARIO, CAMPO, ETIQUETA } from './estilos';
+import { BOTON, BOTON_SECUNDARIO, CAMPO, CASILLA, CASILLA_INPUT, ETIQUETA } from './estilos';
 
 /** El link para mostrar de un video guardado sin el link original. */
 export function linkDe(video) {
@@ -146,7 +146,7 @@ function EditorDeLeccion({ curso, moduloId, leccion, alGuardar, alCerrar }) {
 
   return (
     <div className="space-y-4">
-      <form onSubmit={guardar} className="space-y-4 rounded-2xl border border-borde-fuerte bg-white p-5" aria-label={leccion ? `Editar ${leccion.titulo}` : 'Nueva lección'}>
+      <form onSubmit={guardar} className="space-y-4 rounded-2xl border border-borde-fuerte bg-white p-3 sm:p-5" aria-label={leccion ? `Editar ${leccion.titulo}` : 'Nueva lección'}>
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="sm:col-span-2">
             <label htmlFor="leccion-titulo" className={ETIQUETA}>Título de la lección</label>
@@ -173,14 +173,14 @@ function EditorDeLeccion({ curso, moduloId, leccion, alGuardar, alCerrar }) {
                 placeholder="https://vimeo.com/123456789/abcdef1234"
                 onChange={(e) => setLink(e.target.value)}
               />
-              <button type="button" className={BOTON_SECUNDARIO} onClick={probarLink} disabled={ocupado || !link.trim()}>
+              <button type="button" className={`${BOTON_SECUNDARIO} shrink-0`} onClick={probarLink} disabled={ocupado || !link.trim()}>
                 <PlayCircle className="w-4 h-4" aria-hidden="true" />
                 Probar
               </button>
             </div>
 
             {aviso && (
-              <p role="alert" className="flex items-start gap-2 text-sm text-red-700">
+              <p role="alert" className="flex items-start gap-2 text-sm text-red-700 break-words">
                 <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
                 {aviso}
               </p>
@@ -204,14 +204,14 @@ function EditorDeLeccion({ curso, moduloId, leccion, alGuardar, alCerrar }) {
           <textarea id="leccion-contenido" className={`${CAMPO} min-h-[8rem]`} value={contenido} onChange={(e) => setContenido(e.target.value)} />
         </div>
 
-        <label className="flex items-center gap-2 text-sm text-tinta">
-          <input type="checkbox" checked={vistaPrevia} onChange={(e) => setVistaPrevia(e.target.checked)} />
+        <label className={CASILLA}>
+          <input type="checkbox" className={CASILLA_INPUT} checked={vistaPrevia} onChange={(e) => setVistaPrevia(e.target.checked)} />
           Vista previa gratuita: la puede ver cualquiera, aunque no haya comprado el curso
         </label>
 
         {error && <p role="alert" className="text-sm font-semibold text-red-700">{error}</p>}
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button type="submit" className={BOTON} disabled={ocupado || !titulo.trim()}>Guardar lección</button>
           <button type="button" className={BOTON_SECUNDARIO} onClick={alCerrar}>Cancelar</button>
         </div>
