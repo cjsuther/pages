@@ -71,13 +71,16 @@ class CursosHandler
         }
 
         $progreso = ProgresoDeCursos::delCurso($db, $userId, $curso['id']);
-        $modulos = array_map(function ($m) use ($progreso) {
-            $m['lecciones'] = array_map(function ($l) use ($progreso) {
+        $bloqueo = self::bloqueo($db, $userId, $curso['id'], $acceso, $esCreador);
+        $modulos = array_map(function ($m) use ($progreso, $bloqueo) {
+            $m['lecciones'] = array_map(function ($l) use ($progreso, $bloqueo) {
                 $id = (int) $l['id'];
 
                 return Cursos::leccionEnElIndice($l) + [
                     'segundos_vistos' => isset($progreso[$id]) ? $progreso[$id]['segundos_vistos'] : 0,
                     'completada'      => isset($progreso[$id]) && $progreso[$id]['completada'],
+                    // Una vista previa se sigue viendo (es pública), aunque no deja progreso.
+                    'bloqueada'       => isset($bloqueo['bloqueadas'][$id]) && empty($l['vista_previa']),
                 ];
             }, $m['lecciones']);
 
@@ -102,6 +105,8 @@ class CursosHandler
             'modulos'    => $modulos,
             'materiales' => $materiales,
             'compra'     => $acceso === null && $curso['estado'] === 'publicado' ? self::compra($db, $curso['id']) : null,
+            // La evaluación que hay que aprobar para seguir (leccion_id, titulo), o null.
+            'bloqueo'    => $bloqueo['evaluacion'],
         ]);
     }
 
@@ -144,17 +149,37 @@ class CursosHandler
             }
         }
 
-        $progreso = ProgresoDeCursos::delCurso($db, $userId, $leccion['course_id']);
         $id = (int) $leccion['id'];
+        $bloqueo = self::bloqueo($db, $userId, $leccion['course_id'], $acceso, $esCreador);
+
+        if (isset($bloqueo['bloqueadas'][$id]) && empty($leccion['vista_previa'])) {
+            return self::bloqueada($bloqueo);
+        }
+
+        $progreso = ProgresoDeCursos::delCurso($db, $userId, $leccion['course_id']);
 
         // Los materiales no son de vista previa: sólo con el curso.
         $materiales = $acceso !== null || $esCreador ? self::materiales($db, $leccion['course_id'], $id) : [];
+
+        // Las preguntas, sin las respuestas: sólo para quien puede contestarlas
+        // (con el curso) o probarlas (el creador). Una vista previa no las trae.
+        $cuestionarios = [];
+
+        if ($acceso !== null || $esCreador) {
+            $filas = $acceso !== null ? Evaluaciones::filasDelAlumno($db, $userId, $leccion['course_id']) : [];
+            $cuestionarios = array_map(function ($c) use ($filas) {
+                return Evaluaciones::paraElAlumno($c, isset($filas[$c['id']]) ? $filas[$c['id']] : null);
+            }, Evaluaciones::deLaLeccion($db, $id));
+        }
 
         return Response::ok(['leccion' => Cursos::leccionCompleta($leccion) + [
             'segundos_vistos' => isset($progreso[$id]) ? $progreso[$id]['segundos_vistos'] : 0,
             'completada'      => isset($progreso[$id]) && $progreso[$id]['completada'],
             'materiales'      => $materiales,
             'curso_slug'      => $leccion['curso_slug'],
+            'cuestionarios'   => $cuestionarios,
+            // Si es la lección con la evaluación que falta aprobar para seguir.
+            'es_tope'         => $bloqueo['tope'] === $id,
         ]]);
     }
 
@@ -192,20 +217,46 @@ class CursosHandler
             return Response::notFound('Lección no encontrada');
         }
 
-        if (AccesosACursos::vigente($db, $userId, $leccion['course_id']) === null) {
+        $acceso = AccesosACursos::vigente($db, $userId, $leccion['course_id']);
+
+        if ($acceso === null) {
             return Response::error(403, self::SIN_ACCESO);
         }
 
+        $bloqueo = self::bloqueo($db, $userId, $leccion['course_id'], $acceso, false);
+
+        if (isset($bloqueo['bloqueadas'][(int) $leccion['id']])) {
+            return self::bloqueada($bloqueo);
+        }
+
+        $segundos = (int) $segundos;
         $completada = $req->input('completada') === true || $req->input('completada') === 1 || $req->input('completada') === '1';
 
         if (!$completada && $leccion['tipo'] === 'video') {
-            $completada = ProgresoDeCursos::llegoAlFinal((int) $segundos, $leccion['duracion_seg']);
+            $completada = ProgresoDeCursos::llegoAlFinal($segundos, $leccion['duracion_seg']);
         }
 
-        ProgresoDeCursos::marcar($db, $userId, $leccion['id'], (int) $segundos, $completada);
+        // Con preguntas sin contestar o evaluaciones sin aprobar la lección no
+        // se completa, y adelantar el video más allá de una placa pendiente no
+        // cuenta como visto.
+        $pendientes = Evaluaciones::pendientes(Evaluaciones::deLaLeccion($db, $leccion['id']),
+            Evaluaciones::filasDelAlumno($db, $userId, $leccion['course_id']));
+        $tope = Evaluaciones::segundoMaximo($pendientes);
+
+        if ($tope !== null && $segundos > $tope) {
+            $segundos = $tope;
+        }
+
+        if ($pendientes) {
+            $completada = false;
+        }
+
+        ProgresoDeCursos::marcar($db, $userId, $leccion['id'], $segundos, $completada);
+        $completada = $completada || self::yaCompletada($db, $userId, $leccion);
 
         return Response::ok([
             'completada' => $completada,
+            'pendientes' => count($pendientes),
             'avance'     => ProgresoDeCursos::avance($db, $userId, $leccion['course_id']),
         ]);
     }
@@ -287,8 +338,19 @@ class CursosHandler
 
         $curso = ['id' => $material['course_id'], 'page_id' => $material['page_id']];
 
-        if (AccesosACursos::vigente($db, $userId, $material['course_id']) === null && !self::esCreador($db, $curso, $userId)) {
+        $acceso = AccesosACursos::vigente($db, $userId, $material['course_id']);
+        $esCreador = self::esCreador($db, $curso, $userId);
+
+        if ($acceso === null && !$esCreador) {
             return Response::error(403, 'Para bajar este material tenés que tener el curso.');
+        }
+
+        if (isset($material['lesson_id'])) {
+            $bloqueo = self::bloqueo($db, $userId, $material['course_id'], $acceso, $esCreador);
+
+            if (isset($bloqueo['bloqueadas'][(int) $material['lesson_id']])) {
+                return self::bloqueada($bloqueo);
+            }
         }
 
         $enDisco = MaterialesDeCursos::rutaValida($material['archivo_ruta'])
@@ -353,6 +415,38 @@ class CursosHandler
         }
 
         return $leccion['curso_estado'] === 'publicado' && !empty($leccion['vista_previa']);
+    }
+
+    /**
+     * Hasta dónde puede avanzar la persona (Evaluaciones::bloqueo). Quien
+     * administra la página y quien no tiene el curso no tienen bloqueos: el
+     * primero prueba todo, el segundo sólo ve las vistas previas.
+     */
+    private static function bloqueo($db, $userId, $cursoId, $acceso, $esCreador)
+    {
+        if ($acceso === null || $esCreador) {
+            return ['tope' => null, 'bloqueadas' => [], 'evaluacion' => null];
+        }
+
+        return Evaluaciones::bloqueo($db, $userId, $cursoId);
+    }
+
+    /** 403 de una lección a la que no se llega sin aprobar una evaluación anterior. */
+    private static function bloqueada(array $bloqueo)
+    {
+        return Response::json(403, [
+            'error'   => Evaluaciones::mensajeDeBloqueo($bloqueo),
+            'bloqueo' => $bloqueo['evaluacion'],
+        ]);
+    }
+
+    /** Si la lección ya estaba completada de antes (una completada no se descompleta). */
+    private static function yaCompletada($db, $userId, array $leccion)
+    {
+        $progreso = ProgresoDeCursos::delCurso($db, $userId, $leccion['course_id']);
+        $id = (int) $leccion['id'];
+
+        return isset($progreso[$id]) && $progreso[$id]['completada'];
     }
 
     private static function esCreador($db, array $curso, $userId)
