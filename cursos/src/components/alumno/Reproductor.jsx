@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { urlDeEmbed } from '../../video/videos';
 import { crearReproductor } from '../../video/reproductor';
+import { crearVigilante } from '../../video/placas';
+import Cuestionario from './Cuestionario';
 
 export const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya le avisamos al creador.';
 
@@ -12,12 +14,23 @@ export const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya
  * Si el reproductor da error, se muestra el aviso y se llama a `alError`
  * (la lección avisa a video-roto.php). Si la API del servicio no carga (por
  * ejemplo, la bloquea una extensión), el video se ve igual pero no se mide.
+ *
+ * Las placas (`cuestionarios`, §6.9): al llegar a su segundo (o al final) el
+ * video se pausa y la pregunta aparece encima. No se puede adelantar más
+ * allá de una placa sin resolver: el vigilante vuelve el video a ella, y esa
+ * posición no llega a `alProgreso`. `alResolver(respuesta, cuestionario)`
+ * avisa cada vez que el alumno contesta.
  */
-function Reproductor({ video, titulo, inicio = 0, alListo, alProgreso, alPausa, alFin, alError }) {
+function Reproductor({
+  video, titulo, inicio = 0, cuestionarios = [], alListo, alProgreso, alPausa, alFin, alError, alResolver,
+}) {
   const iframe = useRef(null);
   const [estado, setEstado] = useState('cargando');
+  const [placa, setPlaca] = useState(null);
+  const vigilante = useRef(null);
   const llamadas = useRef({});
-  llamadas.current = { alListo, alProgreso, alPausa, alFin, alError };
+  llamadas.current = { alListo, alProgreso, alPausa, alFin, alError, alResolver };
+  const iniciales = useRef(cuestionarios);
   // El inicio vale para el primer src: cambiarlo después recargaría el video.
   const [desde] = useState(inicio);
   const src = urlDeEmbed(video, window.location.origin, desde);
@@ -41,6 +54,32 @@ function Reproductor({ video, titulo, inicio = 0, alListo, alProgreso, alPausa, 
 
     let reproductor = null;
     setEstado('cargando');
+    setPlaca(null);
+
+    const enElReproductor = (accion, ...args) => {
+      if (reproductor && reproductor[accion]) {
+        Promise.resolve(reproductor[accion](...args)).catch(() => {});
+      }
+    };
+
+    vigilante.current = crearVigilante({
+      placas: iniciales.current || [],
+      pausar: () => enElReproductor('pausar'),
+      reanudar: () => enElReproductor('reanudar'),
+      irA: (segundos) => enElReproductor('irA', segundos),
+      mostrar: (p) => {
+        if (!activo) {
+          return;
+        }
+
+        // En pantalla completa la placa no se vería: se sale.
+        if (p && document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+
+        setPlaca(p);
+      },
+    });
 
     crearReproductor(video, iframe.current, {
       alListo: (datos) => {
@@ -49,9 +88,21 @@ function Reproductor({ video, titulo, inicio = 0, alListo, alProgreso, alPausa, 
         }
         llamar('alListo', datos);
       },
-      alProgreso: (segundos, duracion) => llamar('alProgreso', segundos, duracion),
+      alProgreso: (segundos, duracion) => {
+        if (activo && vigilante.current.posicion(segundos)) {
+          return;
+        }
+
+        llamar('alProgreso', segundos, duracion);
+      },
       alPausa: (segundos) => llamar('alPausa', segundos),
-      alFin: () => llamar('alFin'),
+      alFin: () => {
+        if (activo) {
+          vigilante.current.fin();
+        }
+
+        llamar('alFin');
+      },
       alError: (motivo) => {
         if (activo) {
           setEstado('error');
@@ -104,6 +155,28 @@ function Reproductor({ video, titulo, inicio = 0, alListo, alProgreso, alPausa, 
           allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
           allowFullScreen
         />
+        {placa && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={placa.tipo === 'evaluacion' ? 'Evaluación sobre el video' : 'Pregunta sobre el video'}
+            className="absolute inset-0 overflow-y-auto bg-white/95 p-4 sm:p-8"
+          >
+            <Cuestionario
+              key={placa.id}
+              cuestionario={placa}
+              alResultado={(r) => {
+                const fn = llamadas.current.alResolver;
+
+                if (fn) {
+                  fn(r, placa);
+                }
+              }}
+              alSeguir={(id) => vigilante.current.resolver(id)}
+              alRepasar={() => vigilante.current.repasar()}
+            />
+          </div>
+        )}
       </div>
       {estado === 'sin_api' && (
         <p className="text-xs text-tinta-media">

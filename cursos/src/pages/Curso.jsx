@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { PlayCircle, ShoppingBag } from 'lucide-react';
 import { api } from '../api/cliente';
@@ -30,18 +30,25 @@ export function BotonDeCompra({ compra }) {
 
 /**
  * Carga un curso por su dirección. `datos` queda en null mientras carga;
- * `noExiste` es true si la API dice 404.
+ * `noExiste` es true si la API dice 404. `recargar()` lo vuelve a pedir sin
+ * sacarlo de la pantalla (por ejemplo, al aprobar una evaluación, para
+ * desbloquear lo que sigue).
  */
 export function useCurso(slug) {
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
   const [noExiste, setNoExiste] = useState(false);
+  const [vuelta, setVuelta] = useState(0);
+  const recargar = useCallback(() => setVuelta((v) => v + 1), []);
 
   useEffect(() => {
     let activo = true;
-    setDatos(null);
     setError(null);
     setNoExiste(false);
+
+    if (vuelta === 0) {
+      setDatos(null);
+    }
 
     api('cursos/curso.php', { query: { slug } })
       .then((r) => { if (activo) setDatos(r); })
@@ -52,9 +59,10 @@ export function useCurso(slug) {
       });
 
     return () => { activo = false; };
-  }, [slug]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, vuelta]);
 
-  return { datos, setDatos, error, noExiste };
+  return { datos, setDatos, error, noExiste, recargar };
 }
 
 /** /c/:slug: el curso, el temario y, según el acceso, seguir o comprarlo. */
@@ -115,6 +123,15 @@ function Curso() {
             </Link>
           )}
         </div>
+
+        {datos.bloqueo && (
+          <p className="rounded-2xl bg-papel-hueso p-4 text-sm text-tinta">
+            Para seguir con el curso, primero aprobá{' '}
+            <Link to={`/c/${curso.slug}/leccion/${datos.bloqueo.leccion_id}`} className="font-semibold text-verde-oscuro hover:underline">
+              «{datos.bloqueo.titulo}»
+            </Link>.
+          </p>
+        )}
 
         {!conAcceso && !compra && (
           <p className="text-sm text-tinta-media">Este curso no está a la venta en este momento.</p>

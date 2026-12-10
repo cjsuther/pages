@@ -203,7 +203,10 @@ describe('la lección', () => {
     return simularApi({
       'GET cursos/curso.php': { body: curso(cambiosCurso) },
       'GET cursos/leccion.php': { body: { leccion: leccion(cambiosLeccion) } },
-      'POST cursos/progreso.php': { body: { completada: false, avance: { lecciones: 3, completadas: 1 } } },
+      // Como la API sin preguntas pendientes: completa si se lo piden.
+      'POST cursos/progreso.php': (u, o) => ({
+        body: { completada: JSON.parse(o.body).completada, pendientes: 0, avance: { lecciones: 3, completadas: 1 } },
+      }),
       'POST cursos/video-roto.php': { body: { avisado: true } },
       ...extra,
     });

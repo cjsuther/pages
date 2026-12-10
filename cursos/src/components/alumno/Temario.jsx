@@ -1,11 +1,15 @@
 import React from 'react';
 import { Link } from 'react-router';
-import { CheckCircle2, Circle, FileText, Lock, PlayCircle } from 'lucide-react';
+import { CheckCircle2, Circle, ClipboardCheck, FileText, Lock, PlayCircle } from 'lucide-react';
 import { duracion } from '../../pages/admin/estilos';
 
-/** Si la persona puede abrir la lección: con el curso (o siendo el creador), o si es de vista previa. */
+/**
+ * Si la persona puede abrir la lección: con el curso (o siendo el creador),
+ * o si es de vista previa. Las que vienen después de una evaluación sin
+ * aprobar están bloqueadas (lo dice la API).
+ */
 export function puedeAbrir(leccion, conAcceso) {
-  return Boolean(conAcceso || leccion.vista_previa);
+  return Boolean((conAcceso && !leccion.bloqueada) || leccion.vista_previa);
 }
 
 /** Las lecciones del temario en orden, sin los módulos. */
@@ -30,6 +34,10 @@ function Icono({ leccion, abrible, conAcceso }) {
 
   if (!abrible) {
     return <Lock className="w-5 h-5 shrink-0 text-tinta-suave" aria-label="Bloqueada" />;
+  }
+
+  if (leccion.tipo === 'evaluacion') {
+    return <ClipboardCheck className="w-5 h-5 shrink-0 text-tinta-media" aria-label="Evaluación" />;
   }
 
   if (conAcceso) {
@@ -63,6 +71,9 @@ function Temario({ slug, modulos, conAcceso, actual = null }) {
                     <span className="block truncate font-medium">{l.titulo}</span>
                     {!conAcceso && l.vista_previa && (
                       <span className="text-xs font-semibold text-verde-oscuro">Vista previa gratis</span>
+                    )}
+                    {conAcceso && l.bloqueada && (
+                      <span className="text-xs text-tinta-media">Se habilita al aprobar la evaluación anterior</span>
                     )}
                   </span>
                   {l.duracion_seg ? <span className="text-xs text-tinta-media tabular-nums">{duracion(l.duracion_seg)}</span> : null}

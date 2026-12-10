@@ -37,7 +37,8 @@ export function desdeDonde(segundosVistos, duracion, completada) {
  *   inicial     segundos ya vistos (lo que dijo la API)
  *   completada  si ya estaba completada
  *   duracion    la que guardó el editor (la del reproductor la reemplaza)
- *   alCompletar () => void, una vez, cuando se completa ahora
+ *   alCompletar () => void, una vez, cuando la API acepta que se completó
+ *               (si contesta { completada: false }, quedan preguntas pendientes)
  *   cadaMs, ahora  para los tests
  */
 export function crearSeguimiento({
@@ -60,9 +61,24 @@ export function crearSeguimiento({
     ultimoEnvio = ahora();
 
     const pedido = Promise.resolve(enviar(datos))
-      .then(() => {
+      .then((respuesta) => {
         enviado = Math.max(enviado, datos.segundos);
+
+        // La API no la completa si quedan preguntas sin contestar o una
+        // evaluación sin aprobar: queda para cuando se resuelvan.
+        if (datos.completada && respuesta && respuesta.completada === false) {
+          completa = false;
+          rechazada = true;
+
+          return;
+        }
+
         completaEnviada = completaEnviada || datos.completada;
+
+        if (datos.completada && !avisado) {
+          avisado = true;
+          alCompletar();
+        }
       })
       .catch(() => {
         // Se reintenta en el próximo envío: lo pendiente sigue pendiente.
@@ -76,11 +92,13 @@ export function crearSeguimiento({
     return pedido;
   }
 
+  // Se avisa cuando la API la acepta (alCompletar), no antes. Si la rechaza,
+  // no se vuelve a pedir con cada avance: hasta reintentar() o el fin.
+  let avisado = completa;
+  let rechazada = false;
+
   function completar() {
-    if (!completa) {
-      completa = true;
-      alCompletar();
-    }
+    completa = true;
   }
 
   return {
@@ -96,7 +114,7 @@ export function crearSeguimiento({
         maximo = s;
       }
 
-      if (!completa && llegoAlFinal(maximo, dur)) {
+      if (!completa && !rechazada && llegoAlFinal(maximo, dur)) {
         completar();
         return mandar();
       }
@@ -128,6 +146,26 @@ export function crearSeguimiento({
 
     /** Lo que haya pendiente (al salir de la lección). */
     guardar: mandar,
+
+    /** Se resolvió una pregunta: si ya llegó al final, vuelve a pedir completarla. */
+    reintentar() {
+      rechazada = false;
+
+      if (!completa && llegoAlFinal(maximo, dur)) {
+        completar();
+
+        return mandar();
+      }
+
+      return Promise.resolve();
+    },
+
+    /** La completó la API (al contestar la última pregunta): no hay que mandarla. */
+    completadaPorLaApi() {
+      completa = true;
+      completaEnviada = true;
+      avisado = true;
+    },
 
     get maximo() { return maximo; },
     get completada() { return completa; },
