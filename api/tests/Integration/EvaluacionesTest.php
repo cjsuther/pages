@@ -655,6 +655,20 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->assertTrue($viejo[1]['modificada']);
     }
 
+    public function testUnIntentoConRespuestasIlegiblesSeMuestraSinDetalle()
+    {
+        list($placa, $parcial) = $this->conPreguntas();
+        $this->darAcceso($this->alumnoId);
+        $intento = ['user_id' => $this->alumnoId, 'numero' => 1, 'correctas' => 0, 'total' => 1, 'puntaje' => 0, 'aprobado' => 0];
+        $this->insertar('course_quiz_attempts', ['quiz_id' => $placa, 'respuestas' => 'no es json'] + $intento);
+        $this->insertar('course_quiz_attempts', ['quiz_id' => $parcial, 'respuestas' => '[1, {"x": 2}]'] + $intento);
+
+        $lista = $this->respuestasDe($this->alumnoId)->body['cuestionarios'];
+        $this->assertSame([], $lista[0]['intentos'][0]['respuestas']);
+        $this->assertSame([], $lista[1]['intentos'][0]['respuestas']);
+        $this->assertSame(0, $lista[1]['intentos'][0]['puntaje']);
+    }
+
     public function testLasRespuestasSonSoloDeAlumnosYParaQuienAdministra()
     {
         $this->conPreguntas();
