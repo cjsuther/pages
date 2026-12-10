@@ -332,6 +332,46 @@ class EvaluacionesTest extends TestCase
         Evaluaciones::anotarIntento($db, 1, 2, 1, ['respuestas' => [], 'correctas' => 0, 'total' => 1, 'puntaje' => 0, 'aprobado' => false]);
     }
 
+    public function testElIntentoGuardaUnaFotoDeCadaPregunta()
+    {
+        $c = ['preguntas' => [
+            ['id' => 1, 'tipo' => 'opcion_multiple', 'enunciado' => '¿Qué nota?', 'opciones' => ['Do', 'Re'], 'correcta' => 1],
+            ['id' => 2, 'tipo' => 'verdadero_falso', 'enunciado' => '¿Seguro?', 'opciones' => null, 'correcta' => true],
+        ]];
+        $respuestas = [
+            ['pregunta_id' => 1, 'respuesta' => 0, 'correcta' => false],
+            ['pregunta_id' => 2, 'respuesta' => true, 'correcta' => true],
+        ];
+
+        $this->assertSame([
+            ['pregunta_id' => 1, 'respuesta' => 0, 'correcta' => false, 'tipo' => 'opcion_multiple', 'enunciado' => '¿Qué nota?',
+                'opciones' => ['Do', 'Re'], 'respuesta_correcta' => 1],
+            ['pregunta_id' => 2, 'respuesta' => true, 'correcta' => true, 'tipo' => 'verdadero_falso', 'enunciado' => '¿Seguro?',
+                'opciones' => null, 'respuesta_correcta' => true],
+        ], json_decode(Evaluaciones::respuestasParaGuardar($c, $respuestas), true));
+
+        $db = new FakePdo();
+        Evaluaciones::anotarIntento($db, 1, 2, 1, ['respuestas' => $respuestas, 'correctas' => 1, 'total' => 2, 'puntaje' => 50, 'aprobado' => false], $c);
+        $this->assertStringContainsString('¿Qué nota?', $db->paramsFor('INSERT INTO course_quiz_attempts')[3]);
+    }
+
+    public function testSiLaFotoNoEntraEnLaColumnaSeGuardaSinElla()
+    {
+        $largo = str_repeat('á', 1000);
+        $preguntas = [];
+        $respuestas = [];
+
+        for ($i = 1; $i <= 50; $i++) {
+            $preguntas[] = ['id' => $i, 'tipo' => 'opcion_multiple', 'enunciado' => $largo, 'opciones' => [$largo, $largo], 'correcta' => 0];
+            $respuestas[] = ['pregunta_id' => $i, 'respuesta' => 0, 'correcta' => true];
+        }
+
+        $json = Evaluaciones::respuestasParaGuardar(['preguntas' => $preguntas], $respuestas);
+
+        $this->assertLessThanOrEqual(Evaluaciones::BYTES_MAXIMOS_DEL_INTENTO, strlen($json));
+        $this->assertSame($respuestas, json_decode($json, true));
+    }
+
     public function testPorIdSinNumeroEsNull()
     {
         $this->assertNull(Evaluaciones::porId(new FakePdo(), 'abc'));

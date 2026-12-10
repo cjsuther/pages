@@ -551,6 +551,110 @@ class Evaluaciones
     // ================================================================ leer
 
     /**
+     * Lo que contestó un alumno en cada pregunta y evaluación de un curso,
+     * para el creador: por cuestionario (en el orden del temario), cada
+     * intento con su fecha, puntaje y si aprobó, y por pregunta lo que
+     * eligió, cuál era la correcta y si acertó.
+     *
+     * Cada pregunta sale de la foto guardada en el intento; los intentos de
+     * antes de la foto se cruzan con las preguntas de ahora, y si la pregunta
+     * ya no está (se editó el cuestionario), queda sin enunciado y con
+     * 'modificada' => true.
+     *
+     * @return array[] cuestionario_id, tipo, titulo, leccion_id,
+     *                 leccion_titulo, segundo, estado, intentos[]
+     */
+    public static function respuestasDelAlumno($db, $cursoId, $userId)
+    {
+        $cuestionarios = self::delCurso($db, $cursoId);
+
+        if (!$cuestionarios) {
+            return [];
+        }
+
+        $preguntas = self::preguntasDe($db, array_column($cuestionarios, 'id'));
+        $filas = self::filasDelAlumno($db, $userId, $cursoId);
+
+        $stmt = $db->prepare('
+            SELECT a.quiz_id, a.numero, a.respuestas, a.correctas, a.total, a.puntaje, a.aprobado, a.creado_en
+            FROM course_quiz_attempts a
+            INNER JOIN course_quizzes q ON q.id = a.quiz_id
+            INNER JOIN course_lessons l ON l.id = q.lesson_id
+            INNER JOIN course_modules m ON m.id = l.module_id
+            WHERE m.course_id = ? AND a.user_id = ?
+            ORDER BY a.quiz_id, a.numero
+        ');
+        $stmt->execute([(int) $cursoId, (int) $userId]);
+        $intentos = [];
+
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $f) {
+            $intentos[(int) $f['quiz_id']][] = $f;
+        }
+
+        return array_map(function ($c) use ($preguntas, $filas, $intentos) {
+            $actuales = [];
+
+            foreach (isset($preguntas[$c['id']]) ? $preguntas[$c['id']] : [] as $p) {
+                $actuales[$p['id']] = $p;
+            }
+
+            return [
+                'cuestionario_id' => $c['id'],
+                'tipo'            => $c['tipo'],
+                'titulo'          => $c['titulo'],
+                'leccion_id'      => $c['lesson_id'],
+                'leccion_titulo'  => $c['leccion_titulo'],
+                'segundo'         => $c['segundo'],
+                'estado'          => self::estado($c, isset($filas[$c['id']]) ? $filas[$c['id']] : null),
+                'intentos'        => array_map(function ($f) use ($actuales) {
+                    return self::intentoParaElCreador($f, $actuales);
+                }, isset($intentos[$c['id']]) ? $intentos[$c['id']] : []),
+            ];
+        }, $cuestionarios);
+    }
+
+    /** Un intento guardado, con el detalle de cada pregunta (respuestasDelAlumno). */
+    private static function intentoParaElCreador(array $f, array $actuales)
+    {
+        $guardadas = json_decode($f['respuestas'], true);
+        $detalle = [];
+
+        foreach (is_array($guardadas) ? $guardadas : [] as $r) {
+            if (!is_array($r) || !isset($r['pregunta_id'])) {
+                continue;
+            }
+
+            $id = (int) $r['pregunta_id'];
+            $foto = array_key_exists('enunciado', $r);
+            $actual = isset($actuales[$id]) ? $actuales[$id] : null;
+            $fuente = $foto ? $r : $actual;
+
+            $detalle[] = [
+                'pregunta_id'        => $id,
+                'tipo'               => $fuente === null ? null : $fuente['tipo'],
+                'enunciado'          => $fuente === null ? null : $fuente['enunciado'],
+                'opciones'           => $fuente === null ? null : $fuente['opciones'],
+                'respuesta'          => array_key_exists('respuesta', $r) ? $r['respuesta'] : null,
+                'respuesta_correcta' => $foto ? $r['respuesta_correcta'] : ($actual === null ? null : $actual['correcta']),
+                'acerto'             => !empty($r['correcta']),
+                // Sin foto y sin la pregunta de ahora: se editó el cuestionario después.
+                'modificada'         => $fuente === null,
+            ];
+        }
+
+        return [
+            'numero'     => (int) $f['numero'],
+            'fecha'      => $f['creado_en'],
+            'correctas'  => (int) $f['correctas'],
+            'total'      => (int) $f['total'],
+            'puntaje'    => (int) $f['puntaje'],
+            'aprobado'   => (int) $f['aprobado'] === 1,
+            'respuestas' => $detalle,
+        ];
+    }
+
+
+    /**
      * Los cuestionarios de un curso, sin preguntas, en el orden del temario
      * (y dentro de una lección, por segundo; los del final, al final). Los de
      * una lección que pasó a ser de texto no cuentan (quedan guardados por si
@@ -854,19 +958,68 @@ class Evaluaciones
     }
 
     /**
+     * Lo más que se guarda en course_quiz_attempts.respuestas (TEXT: 64 KB)
+     * con la foto de las preguntas. Una evaluación de 50 preguntas largas
+     * puede pasarse: entonces se guarda sin la foto, como antes.
+     */
+    const BYTES_MAXIMOS_DEL_INTENTO = 60000;
+
+    /**
+     * Las respuestas de un intento como se guardan: lo que contestó
+     * (pregunta_id, respuesta, correcta) y una foto de cada pregunta tal como
+     * era (tipo, enunciado, opciones y la respuesta correcta). Al editar un
+     * cuestionario las preguntas se reemplazan (con otros ids), y sin la foto
+     * el creador ya no podría ver qué se le preguntó al alumno.
+     *
+     * @param array $cuestionario con 'preguntas' (completas)
+     * @param array $respuestas   las de Evaluaciones::corregir
+     * @return string JSON
+     */
+    public static function respuestasParaGuardar(array $cuestionario, array $respuestas)
+    {
+        $simple = json_encode($respuestas, JSON_UNESCAPED_UNICODE);
+        $porId = [];
+
+        foreach (isset($cuestionario['preguntas']) ? $cuestionario['preguntas'] : [] as $p) {
+            $porId[(int) $p['id']] = $p;
+        }
+
+        $conFoto = array_map(function ($r) use ($porId) {
+            $p = isset($porId[(int) $r['pregunta_id']]) ? $porId[(int) $r['pregunta_id']] : null;
+
+            return $p === null ? $r : $r + [
+                'tipo'               => $p['tipo'],
+                'enunciado'          => $p['enunciado'],
+                'opciones'           => $p['opciones'],
+                'respuesta_correcta' => $p['correcta'],
+            ];
+        }, $respuestas);
+        $json = json_encode($conFoto, JSON_UNESCAPED_UNICODE);
+
+        return $json !== false && strlen($json) <= self::BYTES_MAXIMOS_DEL_INTENTO ? $json : $simple;
+    }
+
+    /**
      * Anota un intento con el número que sigue. Si dos pedidos llegan a la
      * vez, el UNIQUE (quiz, alumno, número) deja pasar uno solo: el otro
      * devuelve false.
+     *
+     * Con el cuestionario, guarda también la foto de las preguntas
+     * (respuestasParaGuardar).
      */
-    public static function anotarIntento($db, $quizId, $userId, $numero, array $resultado)
+    public static function anotarIntento($db, $quizId, $userId, $numero, array $resultado, ?array $cuestionario = null)
     {
+        $respuestas = $cuestionario === null
+            ? json_encode($resultado['respuestas'], JSON_UNESCAPED_UNICODE)
+            : self::respuestasParaGuardar($cuestionario, $resultado['respuestas']);
+
         try {
             $db->prepare('
                 INSERT INTO course_quiz_attempts (quiz_id, user_id, numero, respuestas, correctas, total, puntaje, aprobado)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ')->execute([
                 (int) $quizId, (int) $userId, (int) $numero,
-                json_encode($resultado['respuestas'], JSON_UNESCAPED_UNICODE),
+                $respuestas,
                 $resultado['correctas'], $resultado['total'], $resultado['puntaje'], $resultado['aprobado'] ? 1 : 0,
             ]);
         } catch (PDOException $e) {

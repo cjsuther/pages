@@ -773,6 +773,97 @@ describe('alumnos', () => {
     expect(ultimo(pedidos, 'GET cursos/admin/alumnos.php').url.searchParams.get('formato')).toBe('excel');
   });
 
+  it('abre lo que contestó cada alumno: intento por intento y pregunta por pregunta', async () => {
+    const alumno = {
+      id: 1, user_id: 7, nombre: 'Alumno Uno', email: 'alumno@test.local', origen: 'compra', estado: 'vigente',
+      otorgado_en: '2026-12-01 10:00:00', vence_en: null, completadas: 1, lecciones: 2,
+      evaluaciones: [{ cuestionario_id: 60, titulo: 'Parcial 1', intentos: 2, permitidos: null, aprobado: true, bloqueado: false, mejor_puntaje: 100 }],
+      preguntas: { total: 1, respondidas: 1, acertadas: 0 },
+    };
+    const pedidos = editor({
+      'GET cursos/admin/alumnos.php': { body: { alumnos: [alumno] } },
+      'GET cursos/admin/respuestas.php': {
+        body: {
+          cuestionarios: [
+            {
+              cuestionario_id: 50, tipo: 'pregunta', titulo: null, leccion_id: 21, leccion_titulo: 'La mano izquierda', segundo: 80,
+              estado: { resuelto: true },
+              intentos: [{
+                numero: 1, fecha: '2026-12-10 14:05:33', correctas: 0, total: 1, puntaje: 0, aprobado: false,
+                respuestas: [{ pregunta_id: 1, tipo: 'opcion_multiple', enunciado: '¿Qué nota es?', opciones: ['Do', 'Re', 'Mi'], respuesta: 2, respuesta_correcta: 1, acerto: false, modificada: false }],
+              }],
+            },
+            {
+              cuestionario_id: 60, tipo: 'evaluacion', titulo: 'Parcial 1', leccion_id: 22, leccion_titulo: 'Parcial', segundo: null,
+              estado: { aprobado: true },
+              intentos: [
+                {
+                  numero: 1, fecha: '2026-12-10 15:00:00', correctas: 1, total: 2, puntaje: 50, aprobado: false,
+                  respuestas: [
+                    { pregunta_id: 2, tipo: 'verdadero_falso', enunciado: '¿Es mayor?', opciones: null, respuesta: false, respuesta_correcta: true, acerto: false, modificada: false },
+                    { pregunta_id: 9, tipo: null, enunciado: null, opciones: null, respuesta: 1, respuesta_correcta: null, acerto: true, modificada: true },
+                  ],
+                },
+                {
+                  numero: 2, fecha: '2026-12-11 09:30:00', correctas: 2, total: 2, puntaje: 100, aprobado: true,
+                  respuestas: [{ pregunta_id: 2, tipo: 'verdadero_falso', enunciado: '¿Es mayor?', opciones: null, respuesta: true, respuesta_correcta: true, acerto: true, modificada: false }],
+                },
+              ],
+            },
+            { cuestionario_id: 70, tipo: 'evaluacion', titulo: 'Final', leccion_id: 23, leccion_titulo: 'Cierre', segundo: null, estado: {}, intentos: [] },
+          ],
+        },
+      },
+    });
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Alumnos' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver respuestas de Alumno Uno' }));
+
+    expect(screen.getByTestId('donde')).toHaveTextContent('/admin/cursos/3?solapa=alumnos&alumno=7');
+    const titulo = await screen.findByRole('heading', { level: 2, name: 'Respuestas de Alumno Uno' });
+    expect(titulo).toHaveFocus();
+    expect(ultimo(pedidos, 'GET cursos/admin/respuestas.php').url.searchParams.get('user_id')).toBe('7');
+
+    // La placa del video: qué eligió, cuál era la correcta.
+    const placa = await screen.findByRole('region', { name: 'La mano izquierda' });
+    expect(within(placa).getByText('Pregunta del video, en 1:20 · La mano izquierda')).toBeInTheDocument();
+    expect(within(placa).getByText('10/12/2026 14:05')).toBeInTheDocument();
+    expect(within(placa).getByText(/¿Qué nota es\?/)).toBeInTheDocument();
+    expect(within(placa).getByText('Mi')).toBeInTheDocument();
+    expect(within(placa).getByText('Re')).toBeInTheDocument();
+    expect(within(placa).getAllByText('No acertó').length).toBeGreaterThan(0);
+
+    // La evaluación: cada intento con su puntaje; el último, abierto.
+    const parcial = screen.getByRole('region', { name: 'Parcial 1' });
+    expect(within(parcial).getByText('50 % · No aprobado')).toBeInTheDocument();
+    expect(within(parcial).getByText('100 % · Aprobado')).toBeInTheDocument();
+    const [primero, segundo] = parcial.querySelectorAll('details');
+    expect(primero.open).toBe(false);
+    expect(segundo.open).toBe(true);
+    expect(within(primero).getByText('Falso')).toBeInTheDocument();
+    expect(within(primero).getByText('Esta pregunta se cambió después: no tenemos su texto.', { exact: false })).toBeInTheDocument();
+
+    expect(within(screen.getByRole('region', { name: 'Final' })).getByText('Todavía no la contestó.')).toBeInTheDocument();
+
+    // Volver a la lista.
+    fireEvent.click(screen.getByRole('button', { name: 'Volver a la lista' }));
+    expect(await screen.findByText('Alumno Uno')).toBeInTheDocument();
+    expect(screen.getByTestId('donde')).toHaveTextContent('/admin/cursos/3?solapa=alumnos');
+  });
+
+  it('el detalle de un alumno se abre desde la dirección, y si falla lo dice', async () => {
+    editor({
+      'GET cursos/admin/alumnos.php': { body: { alumnos: [{
+        id: 1, user_id: 7, nombre: null, email: 'alumno@test.local', origen: 'compra', estado: 'vigente',
+        otorgado_en: '2026-12-01 10:00:00', vence_en: null, completadas: 0, lecciones: 2, evaluaciones: [], preguntas: { total: 1, respondidas: 0, acertadas: 0 },
+      }] } },
+      'GET cursos/admin/respuestas.php': { status: 500, body: { error: 'Error interno' } },
+    }, cursoDePrueba(), '/admin/cursos/3?solapa=alumnos&alumno=7');
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Respuestas de alumno@test.local' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Error interno');
+  });
+
   it('sin alumnos, o si falla, lo dice', async () => {
     editor();
     fireEvent.click(await screen.findByRole('tab', { name: 'Alumnos' }));

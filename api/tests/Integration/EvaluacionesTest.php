@@ -580,6 +580,95 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->assertStatus(400, $r);
     }
 
+    private function respuestasDe($userId, $quien = null)
+    {
+        return EvaluacionesHandler::respuestas($this->db, $this->get(
+            ['course_id' => $this->curso['id'], 'user_id' => $userId], $quien === null ? $this->duena() : $quien
+        ));
+    }
+
+    public function testElCreadorVeLoQueContestoCadaAlumnoPreguntaPorPregunta()
+    {
+        list($placa, $parcial) = $this->conPreguntas(2);
+        $this->darAcceso($this->alumnoId);
+        list($pregunta) = $this->preguntasDe($placa);
+
+        $this->assertStatus(200, $this->responder($this->alumnoId, $placa, [(string) $pregunta => 2]));
+        $this->assertFalse($this->rendirParcial($this->alumnoId, $parcial, 1)->body['aprobado']);
+        $this->assertTrue($this->rendirParcial($this->alumnoId, $parcial, 3)->body['aprobado']);
+
+        $r = $this->respuestasDe($this->alumnoId);
+        $this->assertStatus(200, $r);
+        $lista = $r->body['cuestionarios'];
+        $this->assertSame([$placa, $parcial], array_column($lista, 'cuestionario_id'), 'en el orden del temario');
+
+        // La placa del video: una respuesta, equivocada.
+        $this->assertSame('pregunta', $lista[0]['tipo']);
+        $this->assertSame(30, $lista[0]['segundo']);
+        $this->assertSame('La mano izquierda', $lista[0]['leccion_titulo']);
+        $this->assertCount(1, $lista[0]['intentos']);
+        $this->assertSame([
+            'pregunta_id' => $pregunta, 'tipo' => 'opcion_multiple', 'enunciado' => '¿Qué nota es?', 'opciones' => ['Do', 'Re', 'Mi'],
+            'respuesta' => 2, 'respuesta_correcta' => 1, 'acerto' => false, 'modificada' => false,
+        ], $lista[0]['intentos'][0]['respuestas'][0]);
+
+        // El parcial: dos intentos, con fecha, puntaje y si aprobó.
+        $intentos = $lista[1]['intentos'];
+        $this->assertSame([1, 2], array_column($intentos, 'numero'));
+        $this->assertSame([33, 100], array_column($intentos, 'puntaje'));
+        $this->assertSame([false, true], array_column($intentos, 'aprobado'));
+        $this->assertNotEmpty($intentos[0]['fecha']);
+        $this->assertSame(['Uno', 'Dos', 'Tres'], array_column($intentos[0]['respuestas'], 'enunciado'));
+        $this->assertSame([0, false, true], array_column($intentos[0]['respuestas'], 'respuesta'));
+        $this->assertSame([0, true, false], array_column($intentos[0]['respuestas'], 'respuesta_correcta'));
+        $this->assertSame([true, false, false], array_column($intentos[0]['respuestas'], 'acerto'));
+        $this->assertTrue($lista[1]['estado']['aprobado']);
+
+        // Editar el parcial reemplaza las preguntas (otros ids): lo contestado
+        // queda como era, con la pregunta que vio el alumno.
+        $this->assertStatus(200, EvaluacionesHandler::cuestionarios($this->db, $this->put([
+            'tipo' => 'evaluacion', 'titulo' => 'Parcial 1', 'preguntas' => [$this->opcionMultiple('Nueva', 2)],
+        ], $this->duena(), ['id' => $parcial])));
+        $despues = $this->respuestasDe($this->alumnoId)->body['cuestionarios'][1]['intentos'];
+        $this->assertSame(['Uno', 'Dos', 'Tres'], array_column($despues[1]['respuestas'], 'enunciado'));
+
+        // Un intento de antes de guardar la foto: se cruza con la pregunta de
+        // ahora; si ya no está, queda marcada como modificada.
+        list($nueva) = $this->preguntasDe($parcial);
+        $this->insertar('course_quiz_attempts', [
+            'quiz_id' => $parcial, 'user_id' => $this->alumnoId, 'numero' => 3,
+            'respuestas' => json_encode([
+                ['pregunta_id' => $nueva, 'respuesta' => 2, 'correcta' => true],
+                ['pregunta_id' => 999999, 'respuesta' => 1, 'correcta' => false],
+            ]),
+            'correctas' => 1, 'total' => 2, 'puntaje' => 50, 'aprobado' => 0,
+        ]);
+        $viejo = $this->respuestasDe($this->alumnoId)->body['cuestionarios'][1]['intentos'][2]['respuestas'];
+        $this->assertSame('Nueva', $viejo[0]['enunciado']);
+        $this->assertSame(2, $viejo[0]['respuesta_correcta']);
+        $this->assertFalse($viejo[0]['modificada']);
+        $this->assertNull($viejo[1]['enunciado']);
+        $this->assertTrue($viejo[1]['modificada']);
+    }
+
+    public function testLasRespuestasSonSoloDeAlumnosYParaQuienAdministra()
+    {
+        $this->conPreguntas();
+        $ajeno = $this->usuario('ajeno@test.local', 'Ajeno');
+
+        $this->assertStatus(404, $this->respuestasDe($ajeno), 'quien nunca tuvo el curso');
+
+        $this->darAcceso($ajeno);
+        $r = $this->respuestasDe($ajeno);
+        $this->assertStatus(200, $r);
+        $this->assertSame([[], []], array_column($r->body['cuestionarios'], 'intentos'), 'sin contestar, sin intentos');
+
+        $otraDuena = $this->usuario('otra@test.local', 'Otra');
+        $this->pagina($otraDuena, 'otra-sala', 'Otra sala');
+        $this->assertStatus(404, $this->respuestasDe($ajeno, $this->user($otraDuena, 'otra@test.local')));
+        $this->assertStatus(401, EvaluacionesHandler::respuestas($this->db, new Request('GET', [], ['course_id' => $this->curso['id'], 'user_id' => $ajeno])));
+    }
+
     public function testUnaLeccionQuePasaATextoDejaDeExigirSusPreguntas()
     {
         $this->crearCuestionario($this->curso['video'], [
