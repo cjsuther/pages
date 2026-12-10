@@ -2,7 +2,7 @@
 // servicio que expone lo mismo, así la lección no sabe si el video es de
 // YouTube o de Vimeo.
 //
-//   pausar(), tiempoActual(), irA(segundos), destruir()
+//   pausar(), reanudar(), tiempoActual(), irA(segundos), destruir()
 //   eventos: alListo({ duracion }), alProgreso(segundos, duracion),
 //            alPausa(segundos), alFin(), alError(motivo)
 //
@@ -89,6 +89,7 @@ export async function reproductorYouTube(iframe, eventos = {}, { cadaMs = CADA_M
 
   return {
     pausar: () => player.pauseVideo && player.pauseVideo(),
+    reanudar: () => player.playVideo && player.playVideo(),
     tiempoActual: async () => posicion(),
     irA: (segundos) => player.seekTo && player.seekTo(segundos, true),
     destruir: () => {
@@ -123,6 +124,7 @@ export async function reproductorVimeo(iframe, eventos = {}) {
 
   return {
     pausar: () => player.pause(),
+    reanudar: () => player.play(),
     tiempoActual: () => player.getCurrentTime(),
     irA: (segundos) => player.setCurrentTime(segundos),
     destruir: () => {

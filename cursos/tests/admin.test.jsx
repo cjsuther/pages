@@ -246,6 +246,7 @@ function editor(rutas = {}, datos = cursoDePrueba()) {
     'GET cursos/admin/cursos.php': { body: datos },
     'GET cursos/admin/materiales.php': { body: { materiales: [] } },
     'GET cursos/admin/alumnos.php': { body: { alumnos: [] } },
+    'GET cursos/admin/cuestionarios.php': { body: { cuestionarios: [] } },
     ...rutas,
   });
   abrir('/admin/cursos/3');

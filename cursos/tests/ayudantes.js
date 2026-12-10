@@ -118,6 +118,7 @@ export function simularYouTube({ duracion = 600 } = {}) {
       this.getCurrentTime = () => this.tiempo;
       this.getDuration = () => duracion;
       this.pauseVideo = vi.fn();
+      this.playVideo = vi.fn();
       this.seekTo = vi.fn((t) => { this.tiempo = t; });
       players.push(this);
     }),
@@ -139,6 +140,7 @@ export function simularVimeo({ duracion = 600, listo = Promise.resolve() } = {})
       this.getCurrentTime = vi.fn(() => Promise.resolve(42));
       this.setCurrentTime = vi.fn(() => Promise.resolve());
       this.pause = vi.fn(() => Promise.resolve());
+      this.play = vi.fn(() => Promise.resolve());
       players.push(this);
     }),
   };

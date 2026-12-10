@@ -24,7 +24,7 @@ class Cursos
 
     const ESTADOS = ['borrador', 'publicado', 'archivado'];
 
-    const TIPOS_DE_LECCION = ['video', 'texto', 'archivo'];
+    const TIPOS_DE_LECCION = ['video', 'texto', 'archivo', 'evaluacion'];
 
     /** Los servicios de video aceptados y la forma de su id. */
     const PROVEEDORES = [
@@ -190,7 +190,7 @@ class Cursos
             $tipo = isset($body['tipo']) && $body['tipo'] !== '' ? $body['tipo'] : 'video';
 
             if (!in_array($tipo, self::TIPOS_DE_LECCION, true)) {
-                return [null, 'El tipo de lección tiene que ser video, texto o archivo.'];
+                return [null, 'El tipo de lección tiene que ser video, texto, archivo o evaluación.'];
             }
 
             $datos['tipo'] = $tipo;

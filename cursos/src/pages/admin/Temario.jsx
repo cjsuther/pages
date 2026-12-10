@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowDown, ArrowUp, FileText, Pencil, Plus, Trash2, Video } from 'lucide-react';
+import { ArrowDown, ArrowUp, ClipboardCheck, FileText, Pencil, Plus, Trash2, Video } from 'lucide-react';
 import { api } from '../../api/cliente';
 import EditorDeLeccion from './EditorDeLeccion';
 import { BOTON, BOTON_ICONO, BOTON_SECUNDARIO, CAMPO, duracion } from './estilos';
@@ -96,10 +96,12 @@ function Temario({ curso, modulos, alActualizar }) {
     });
   };
 
-  const alGuardarLeccion = (r, cerrar) => {
+  const alGuardarLeccion = (r, cerrar, abrir = null) => {
     alActualizar(r);
 
-    if (cerrar) {
+    if (abrir) {
+      setEditando(abrir);
+    } else if (cerrar) {
       setEditando(null);
     }
   };
@@ -152,9 +154,9 @@ function Temario({ curso, modulos, alActualizar }) {
               <li key={leccion.id} className="px-3 sm:px-5 py-2 sm:py-3">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <div className="flex basis-full sm:basis-0 flex-1 min-w-0 items-center gap-2">
-                    {leccion.tipo === 'video'
-                      ? <Video className="w-4 h-4 shrink-0 text-tinta-suave" aria-hidden="true" />
-                      : <FileText className="w-4 h-4 shrink-0 text-tinta-suave" aria-hidden="true" />}
+                    {leccion.tipo === 'video' && <Video className="w-4 h-4 shrink-0 text-tinta-suave" aria-hidden="true" />}
+                    {leccion.tipo === 'evaluacion' && <ClipboardCheck className="w-4 h-4 shrink-0 text-tinta-suave" aria-label="Evaluación" />}
+                    {leccion.tipo !== 'video' && leccion.tipo !== 'evaluacion' && <FileText className="w-4 h-4 shrink-0 text-tinta-suave" aria-hidden="true" />}
                     <span className="flex-1 min-w-0 break-words text-sm text-tinta">
                       {leccion.titulo}
                       {leccion.vista_previa && <span className="ml-2 text-xs font-semibold text-verde-oscuro">Vista previa</span>}

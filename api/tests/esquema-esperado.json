@@ -123,6 +123,47 @@
         "completada_en": "migration_cursos.sql",
         "actualizado_en": "migration_cursos.sql"
     },
+    "course_questions": {
+        "id": "migration_cursos_evaluaciones.sql",
+        "quiz_id": "migration_cursos_evaluaciones.sql",
+        "orden": "migration_cursos_evaluaciones.sql",
+        "tipo": "migration_cursos_evaluaciones.sql",
+        "enunciado": "migration_cursos_evaluaciones.sql",
+        "opciones": "migration_cursos_evaluaciones.sql",
+        "correcta": "migration_cursos_evaluaciones.sql",
+        "explicacion": "migration_cursos_evaluaciones.sql",
+        "mostrar_correcta": "migration_cursos_evaluaciones_2.sql"
+    },
+    "course_quiz_attempts": {
+        "id": "migration_cursos_evaluaciones.sql",
+        "quiz_id": "migration_cursos_evaluaciones.sql",
+        "user_id": "migration_cursos_evaluaciones.sql",
+        "numero": "migration_cursos_evaluaciones.sql",
+        "respuestas": "migration_cursos_evaluaciones.sql",
+        "correctas": "migration_cursos_evaluaciones.sql",
+        "total": "migration_cursos_evaluaciones.sql",
+        "puntaje": "migration_cursos_evaluaciones.sql",
+        "aprobado": "migration_cursos_evaluaciones.sql",
+        "creado_en": "migration_cursos_evaluaciones.sql"
+    },
+    "course_quiz_extra_attempts": {
+        "quiz_id": "migration_cursos_evaluaciones.sql",
+        "user_id": "migration_cursos_evaluaciones.sql",
+        "extra": "migration_cursos_evaluaciones.sql",
+        "otorgado_por": "migration_cursos_evaluaciones.sql",
+        "actualizado_en": "migration_cursos_evaluaciones.sql"
+    },
+    "course_quizzes": {
+        "id": "migration_cursos_evaluaciones.sql",
+        "lesson_id": "migration_cursos_evaluaciones.sql",
+        "tipo": "migration_cursos_evaluaciones.sql",
+        "segundo": "migration_cursos_evaluaciones.sql",
+        "titulo": "migration_cursos_evaluaciones.sql",
+        "minimo_aprobacion": "migration_cursos_evaluaciones.sql",
+        "reintentos": "migration_cursos_evaluaciones.sql",
+        "creado_en": "migration_cursos_evaluaciones.sql",
+        "actualizado_en": "migration_cursos_evaluaciones.sql"
+    },
     "course_video_reports": {
         "lesson_id": "migration_cursos_fase3.sql",
         "user_id": "migration_cursos_fase3.sql",

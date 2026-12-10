@@ -693,7 +693,7 @@ class CursosAdminHandler
      * $req->user) o un token de cursos, que queda en $req->user con
      * 'scope' => 'cursos'.
      */
-    private static function conSesion($db, Request $req)
+    public static function conSesion($db, Request $req)
     {
         if ($req->user) {
             return true;

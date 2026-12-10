@@ -29,7 +29,9 @@ class AlumnosDeCursos
     /**
      * @return array[] id, nombre, email, origen, orden (código de la compra),
      *                 otorgado_en, vence_en, revocado_en, motivo, estado,
-     *                 completadas, lecciones
+     *                 completadas, lecciones, evaluaciones (Evaluaciones::estado
+     *                 de cada una, con cuestionario_id y titulo), preguntas
+     *                 (total, respondidas, acertadas)
      */
     public static function delCurso($db, $cursoId)
     {
@@ -52,9 +54,12 @@ class AlumnosDeCursos
 
         $lecciones = Cursos::cantidadDeLecciones($db, $cursoId);
         $completadas = self::completadasPorAlumno($db, $cursoId);
+        $cuestionarios = Evaluaciones::delCurso($db, $cursoId);
+        $resultados = $cuestionarios ? Evaluaciones::filasDelCurso($db, $cursoId) : [];
 
-        return array_map(function ($f) use ($lecciones, $completadas) {
+        return array_map(function ($f) use ($lecciones, $completadas, $cuestionarios, $resultados) {
             $userId = (int) $f['user_id'];
+            $suyos = isset($resultados[$userId]) ? $resultados[$userId] : [];
             $estado = $f['revocado_en'] !== null ? 'revocado' : ((int) $f['vigente'] === 1 ? 'vigente' : 'vencido');
 
             return [
@@ -71,8 +76,53 @@ class AlumnosDeCursos
                 'estado'      => $estado,
                 'completadas' => isset($completadas[$userId]) ? $completadas[$userId] : 0,
                 'lecciones'   => $lecciones,
+                'evaluaciones' => self::evaluaciones($cuestionarios, $suyos),
+                'preguntas'    => self::preguntas($cuestionarios, $suyos),
             ];
         }, $filas);
+    }
+
+    /**
+     * Cómo le fue a un alumno en cada evaluación del curso: aprobada o no,
+     * intentos (usados y permitidos), puntajes y si se quedó sin intentos.
+     */
+    private static function evaluaciones(array $cuestionarios, array $suyos)
+    {
+        $lista = [];
+
+        foreach ($cuestionarios as $c) {
+            if ($c['tipo'] !== 'evaluacion') {
+                continue;
+            }
+
+            $lista[] = [
+                'cuestionario_id' => $c['id'],
+                'titulo'          => $c['titulo'] !== null ? $c['titulo'] : $c['leccion_titulo'],
+            ] + Evaluaciones::estado($c, isset($suyos[$c['id']]) ? $suyos[$c['id']] : null);
+        }
+
+        return $lista;
+    }
+
+    /** Las placas de pregunta: cuántas hay, cuántas contestó y cuántas acertó. */
+    private static function preguntas(array $cuestionarios, array $suyos)
+    {
+        $r = ['total' => 0, 'respondidas' => 0, 'acertadas' => 0];
+
+        foreach ($cuestionarios as $c) {
+            if ($c['tipo'] !== 'pregunta') {
+                continue;
+            }
+
+            $r['total']++;
+
+            if (isset($suyos[$c['id']]) && $suyos[$c['id']]['intentos'] > 0) {
+                $r['respondidas']++;
+                $r['acertadas'] += $suyos[$c['id']]['aprobado'] ? 1 : 0;
+            }
+        }
+
+        return $r;
     }
 
     /** El Excel de la lista (Excel::tabla). */
@@ -91,14 +141,35 @@ class AlumnosDeCursos
                 $a['motivo'] === null ? null : (isset(self::MOTIVOS[$a['motivo']]) ? self::MOTIVOS[$a['motivo']] : $a['motivo']),
                 $a['completadas'],
                 $a['lecciones'],
+                self::resumenDeEvaluaciones(isset($a['evaluaciones']) ? $a['evaluaciones'] : []),
             ];
         }, $alumnos);
 
         return Excel::tabla(
-            ['Nombre', 'Email', 'Estado', 'Origen', 'Compra', 'Desde', 'Hasta', 'Revocado', 'Motivo', 'Lecciones completadas', 'Lecciones del curso'],
+            ['Nombre', 'Email', 'Estado', 'Origen', 'Compra', 'Desde', 'Hasta', 'Revocado', 'Motivo', 'Lecciones completadas', 'Lecciones del curso', 'Evaluaciones'],
             $filas,
             'Alumnos'
         );
+    }
+
+    /** "Parcial 1: aprobada (80 %, 2 intentos); Final: sin intentos (40 %, 4 de 4)". */
+    private static function resumenDeEvaluaciones(array $evaluaciones)
+    {
+        return implode('; ', array_map(function ($e) {
+            if ($e['aprobado']) {
+                $estado = 'aprobada';
+            } elseif ($e['bloqueado']) {
+                $estado = 'sin intentos';
+            } elseif ($e['intentos'] > 0) {
+                $estado = 'no aprobada';
+            } else {
+                return $e['titulo'] . ': sin hacer';
+            }
+
+            $intentos = $e['permitidos'] === null ? $e['intentos'] . ' intentos' : $e['intentos'] . ' de ' . $e['permitidos'] . ' intentos';
+
+            return $e['titulo'] . ': ' . $estado . ' (' . $e['mejor_puntaje'] . ' %, ' . $intentos . ')';
+        }, $evaluaciones));
     }
 
     /** user_id => lecciones completadas de este curso. */

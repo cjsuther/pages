@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { ArrowLeft, ArrowRight, CheckCircle2, Lock } from 'lucide-react';
 import { api } from '../api/cliente';
 import { useTitulo } from '../hooks/useTitulo';
 import Reproductor from '../components/alumno/Reproductor';
+import Cuestionario from '../components/alumno/Cuestionario';
 import Temario, { enOrden, puedeAbrir } from '../components/alumno/Temario';
 import Texto from '../components/alumno/Texto';
 import MaterialesDelAlumno from '../components/alumno/MaterialesDelAlumno';
 import { crearSeguimiento, desdeDonde } from '../video/seguimiento';
+import { resuelta } from '../video/placas';
 import NoEncontrada from './NoEncontrada';
 import { BotonDeCompra, useCurso } from './Curso';
 import { LINK_SUELTO } from './admin/estilos';
@@ -76,7 +78,8 @@ function useSeguimiento(leccion, mide, alCompletar) {
 /** /c/:slug/leccion/:id: el video o el texto, los materiales y el temario al costado. */
 function Leccion() {
   const { slug, id } = useParams();
-  const { datos, setDatos, error: errorDelCurso, noExiste } = useCurso(slug);
+  const navigate = useNavigate();
+  const { datos, setDatos, error: errorDelCurso, noExiste, recargar } = useCurso(slug);
   const [leccion, setLeccion] = useState(null);
   const [problema, setProblema] = useState(null); // { status, mensaje }
   const avisado = useRef(false);
@@ -89,7 +92,11 @@ function Leccion() {
 
     api('cursos/leccion.php', { query: { id } })
       .then((r) => { if (activo) setLeccion(r.leccion); })
-      .catch((e) => { if (activo) setProblema({ status: e.status, mensaje: e.message }); });
+      .catch((e) => {
+        if (activo) {
+          setProblema({ status: e.status, mensaje: e.message, bloqueo: e.cuerpo && e.cuerpo.bloqueo ? e.cuerpo.bloqueo : null });
+        }
+      });
 
     return () => { activo = false; };
   }, [id]);
@@ -103,6 +110,32 @@ function Leccion() {
 
   const mide = Boolean(datos && datos.acceso);
   const seguimiento = useSeguimiento(leccion, mide, marcarCompletada);
+
+  /**
+   * El alumno contestó una placa o la evaluación de la lección. Si la API
+   * completó la lección, se marca; si resolvió lo último pendiente de un
+   * video ya visto, se vuelve a pedir completarla. Al aprobar una
+   * evaluación se recarga el temario: se desbloquea lo que sigue.
+   */
+  const alResolver = useCallback((r, cuestionario) => {
+    if (!leccion) {
+      return;
+    }
+
+    if (r.leccion_completada) {
+      marcarCompletada(leccion.id);
+
+      if (seguimiento) {
+        seguimiento.completadaPorLaApi();
+      }
+    } else if (seguimiento && r.estado && r.estado.resuelto) {
+      seguimiento.reintentar();
+    }
+
+    if (cuestionario.tipo === 'evaluacion' && r.aprobado && r.guardado !== false) {
+      recargar();
+    }
+  }, [leccion, seguimiento, marcarCompletada, recargar]);
 
   const avisarRoto = useCallback((motivo) => {
     if (avisado.current || !leccion || !leccion.video) {
@@ -141,9 +174,15 @@ function Leccion() {
   const indice = lecciones.findIndex((l) => String(l.id) === String(id));
   const anterior = indice > 0 ? lecciones[indice - 1] : null;
   const siguiente = indice >= 0 && indice < lecciones.length - 1 ? lecciones[indice + 1] : null;
+  // Una lección de video que se quedó sin video: sus preguntas, abajo, para no trabar al alumno.
+  const sinVideo = leccion && leccion.tipo === 'video' && !leccion.video
+    ? (leccion.cuestionarios || []).filter((c) => !resuelta(c)) : [];
+  // La evaluación de una lección de tipo evaluación (una sola, sin segundo).
+  const evaluacion = leccion && leccion.tipo === 'evaluacion' && leccion.cuestionarios && leccion.cuestionarios.length
+    ? leccion.cuestionarios[0] : null;
 
   return (
-    <div className="grid gap-8 lg:gap-10 lg:grid-cols-[1fr_20rem]">
+    <div className="grid grid-cols-1 gap-8 lg:gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="space-y-6 min-w-0">
         <Link to={`/c/${curso.slug}`} className={`${LINK_SUELTO} max-w-full text-tinta-media hover:text-verde-oscuro`}>
           <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -154,7 +193,14 @@ function Leccion() {
           <div className="rounded-2xl border border-borde bg-papel-hueso p-6 sm:p-8 text-center space-y-4">
             <Lock className="w-8 h-8 mx-auto text-tinta-media" aria-hidden="true" />
             <p className="font-semibold text-tinta">{problema.mensaje}</p>
-            <BotonDeCompra compra={compra} />
+            {problema.bloqueo ? (
+              <Link
+                to={`/c/${curso.slug}/leccion/${problema.bloqueo.leccion_id}`}
+                className="inline-flex items-center gap-2 bg-tinta text-white font-semibold px-6 py-3 rounded-full hover:bg-verde-oscuro"
+              >
+                Ir a la evaluación
+              </Link>
+            ) : <BotonDeCompra compra={compra} />}
           </div>
         ) : (
           <>
@@ -164,11 +210,33 @@ function Leccion() {
                 video={leccion.video}
                 titulo={leccion.titulo}
                 inicio={desdeDonde(leccion.segundos_vistos, leccion.duracion_seg, leccion.completada)}
+                cuestionarios={leccion.cuestionarios || []}
                 alProgreso={seguimiento ? (s, d) => seguimiento.posicion(s, d) : undefined}
                 alPausa={seguimiento ? (s) => seguimiento.pausa(s) : undefined}
                 alFin={seguimiento ? () => seguimiento.fin() : undefined}
                 alError={avisarRoto}
+                alResolver={alResolver}
               />
+            )}
+
+            {leccion.tipo === 'video' && !leccion.video && sinVideo.length > 0 && (
+              <div className="space-y-6 rounded-2xl border border-borde bg-white p-5 sm:p-8">
+                {sinVideo.map((c) => (
+                  <Cuestionario key={c.id} cuestionario={c} alResultado={(r) => alResolver(r, c)} />
+                ))}
+              </div>
+            )}
+
+            {leccion.tipo === 'evaluacion' && evaluacion && (
+              <div className="rounded-2xl border border-borde bg-white p-5 sm:p-8">
+                <Cuestionario
+                  key={evaluacion.id}
+                  cuestionario={{ ...evaluacion, titulo: evaluacion.titulo || leccion.titulo }}
+                  alResultado={(r) => alResolver(r, evaluacion)}
+                  alSeguir={siguiente && !siguiente.bloqueada ? () => navigate(`/c/${curso.slug}/leccion/${siguiente.id}`) : undefined}
+                  textoSeguir="Seguir con la próxima lección"
+                />
+              </div>
             )}
 
             <header className="flex flex-wrap items-start justify-between gap-4">
@@ -183,7 +251,7 @@ function Leccion() {
 
             <Texto contenido={leccion.contenido} />
 
-            {mide && !leccion.completada && leccion.tipo !== 'video' && (
+            {mide && !leccion.completada && leccion.tipo !== 'video' && !evaluacion && (
               <button
                 type="button"
                 onClick={() => seguimiento && seguimiento.fin()}
