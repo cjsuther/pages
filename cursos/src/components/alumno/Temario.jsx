@@ -75,7 +75,7 @@ function Temario({ slug, modulos, conAcceso, actual = null }) {
                     <Link
                       to={`/c/${slug}/leccion/${l.id}`}
                       aria-current={esActual ? 'page' : undefined}
-                      className="flex items-center gap-3 px-4 py-3 text-sm text-tinta hover:bg-papel-hueso"
+                      className="flex items-center gap-3 min-h-[44px] px-4 py-3 text-sm text-tinta hover:bg-papel-hueso"
                     >
                       {contenido}
                     </Link>

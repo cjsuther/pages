@@ -80,16 +80,16 @@ function AdminInicio() {
   const conCursos = paginas.filter((p) => (cursos[p.id] === undefined ? p.cursos > 0 : cursos[p.id].length > 0));
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8 sm:space-y-10">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-tinta">Cursos que das</h1>
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-bold text-tinta">Cursos que das</h1>
           <p className="mt-2 text-tinta-media">Armá tus cursos en módulos y lecciones, con los videos de tu cuenta de YouTube o Vimeo.</p>
         </div>
         {paginas.length > 0 && !formAbierto && (
           <button
             type="button"
-            className={BOTON}
+            className={`${BOTON} w-full sm:w-auto`}
             onClick={() => setFormAbierto(true)}
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
@@ -166,15 +166,15 @@ function AdminInicio() {
 
       {conCursos.map((p) => (
         <section key={p.id} aria-labelledby={`pagina-${p.id}`}>
-          <h2 id={`pagina-${p.id}`} className="text-lg font-semibold text-tinta">{p.titulo}</h2>
+          <h2 id={`pagina-${p.id}`} className="text-lg font-semibold text-tinta break-words">{p.titulo}</h2>
           {cursos[p.id] === undefined && <p className="mt-2 text-sm text-tinta-media">Cargando…</p>}
           {cursos[p.id] && (
             <ul className="mt-3 divide-y divide-borde rounded-2xl border border-borde">
               {cursos[p.id].map((c) => (
                 <li key={c.id}>
-                  <Link to={`/admin/cursos/${c.id}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-papel-hueso">
-                    <span className="font-semibold text-tinta">{c.titulo}</span>
-                    <span className="text-sm text-tinta-media">
+                  <Link to={`/admin/cursos/${c.id}`} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4 px-4 sm:px-5 py-3 sm:py-4 min-h-[44px] hover:bg-papel-hueso">
+                    <span className="min-w-0 break-words font-semibold text-tinta">{c.titulo}</span>
+                    <span className="shrink-0 text-sm text-tinta-media">
                       {ESTADOS[c.estado] || c.estado} · {c.precio ? pesos(c.precio) : 'Gratis'}
                     </span>
                   </Link>

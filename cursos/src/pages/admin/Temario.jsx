@@ -37,11 +37,11 @@ function Borrar({ etiqueta, alBorrar }) {
 
   if (seguro) {
     return (
-      <span className="inline-flex items-center gap-1">
-        <button type="button" className="text-xs font-semibold text-red-700 hover:underline" onClick={alBorrar}>
+      <span className="inline-flex items-center">
+        <button type="button" className="min-h-[44px] px-2 text-sm font-semibold text-red-700 hover:underline" onClick={alBorrar}>
           Sí, borrar
         </button>
-        <button type="button" className="text-xs text-tinta-media hover:underline" onClick={() => setSeguro(false)}>
+        <button type="button" className="min-h-[44px] min-w-[44px] px-2 text-sm text-tinta-media hover:underline" onClick={() => setSeguro(false)}>
           No
         </button>
       </span>
@@ -114,9 +114,10 @@ function Temario({ curso, modulos, alActualizar }) {
 
       {modulos.map((modulo, i) => (
         <section key={modulo.id} aria-label={`Módulo ${modulo.titulo}`} className="rounded-2xl border border-borde">
-          <header className="flex items-center gap-2 px-5 py-3 border-b border-borde bg-papel-hueso rounded-t-2xl">
+          {/* En el celular el título ocupa su propia línea y los botones van abajo. */}
+          <header className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 sm:px-5 py-2 sm:py-3 border-b border-borde bg-papel-hueso rounded-t-2xl">
             {renombrando && renombrando.id === modulo.id ? (
-              <form onSubmit={renombrar} className="flex flex-1 gap-2">
+              <form onSubmit={renombrar} className="flex basis-full sm:basis-0 flex-1 min-w-0 gap-2">
                 <input
                   aria-label="Nuevo nombre del módulo"
                   className={CAMPO}
@@ -124,57 +125,63 @@ function Temario({ curso, modulos, alActualizar }) {
                   maxLength={200}
                   onChange={(e) => setRenombrando({ ...renombrando, titulo: e.target.value })}
                 />
-                <button type="submit" className={BOTON_SECUNDARIO}>Guardar</button>
+                <button type="submit" className={`${BOTON_SECUNDARIO} shrink-0`}>Guardar</button>
               </form>
             ) : (
-              <h3 className="flex-1 font-semibold text-tinta">{modulo.titulo}</h3>
+              <h3 className="basis-full sm:basis-0 flex-1 min-w-0 break-words font-semibold text-tinta">{modulo.titulo}</h3>
             )}
-            <button type="button" className={BOTON_ICONO} aria-label={`Renombrar ${modulo.titulo}`} onClick={() => setRenombrando({ id: modulo.id, titulo: modulo.titulo })}>
-              <Pencil className="w-4 h-4" aria-hidden="true" />
-            </button>
-            <button type="button" className={BOTON_ICONO} aria-label={`Subir ${modulo.titulo}`} disabled={i === 0}
-              onClick={() => ejecutar(() => mover(modulos, i, -1, 'cursos/admin/modulos.php'))}>
-              <ArrowUp className="w-4 h-4" aria-hidden="true" />
-            </button>
-            <button type="button" className={BOTON_ICONO} aria-label={`Bajar ${modulo.titulo}`} disabled={i === modulos.length - 1}
-              onClick={() => ejecutar(() => mover(modulos, i, 1, 'cursos/admin/modulos.php'))}>
-              <ArrowDown className="w-4 h-4" aria-hidden="true" />
-            </button>
-            <Borrar etiqueta={`Borrar ${modulo.titulo}`}
-              alBorrar={() => ejecutar(() => api('cursos/admin/modulos.php', { method: 'DELETE', query: { id: modulo.id } }))} />
+            <div className="flex items-center ml-auto">
+              <button type="button" className={BOTON_ICONO} aria-label={`Renombrar ${modulo.titulo}`} onClick={() => setRenombrando({ id: modulo.id, titulo: modulo.titulo })}>
+                <Pencil className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button type="button" className={BOTON_ICONO} aria-label={`Subir ${modulo.titulo}`} disabled={i === 0}
+                onClick={() => ejecutar(() => mover(modulos, i, -1, 'cursos/admin/modulos.php'))}>
+                <ArrowUp className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button type="button" className={BOTON_ICONO} aria-label={`Bajar ${modulo.titulo}`} disabled={i === modulos.length - 1}
+                onClick={() => ejecutar(() => mover(modulos, i, 1, 'cursos/admin/modulos.php'))}>
+                <ArrowDown className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <Borrar etiqueta={`Borrar ${modulo.titulo}`}
+                alBorrar={() => ejecutar(() => api('cursos/admin/modulos.php', { method: 'DELETE', query: { id: modulo.id } }))} />
+            </div>
           </header>
 
           <ul className="divide-y divide-borde">
             {modulo.lecciones.map((leccion, j) => (
-              <li key={leccion.id} className="px-5 py-3">
-                <div className="flex items-center gap-2">
-                  {leccion.tipo === 'video'
-                    ? <Video className="w-4 h-4 text-tinta-suave" aria-hidden="true" />
-                    : <FileText className="w-4 h-4 text-tinta-suave" aria-hidden="true" />}
-                  <span className="flex-1 text-sm text-tinta">
-                    {leccion.titulo}
-                    {leccion.vista_previa && <span className="ml-2 text-xs font-semibold text-verde-oscuro">Vista previa</span>}
-                    {duracion(leccion.duracion_seg) && <span className="ml-2 text-xs text-tinta-suave">{duracion(leccion.duracion_seg)}</span>}
-                  </span>
+              <li key={leccion.id} className="px-3 sm:px-5 py-2 sm:py-3">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <div className="flex basis-full sm:basis-0 flex-1 min-w-0 items-center gap-2">
+                    {leccion.tipo === 'video'
+                      ? <Video className="w-4 h-4 shrink-0 text-tinta-suave" aria-hidden="true" />
+                      : <FileText className="w-4 h-4 shrink-0 text-tinta-suave" aria-hidden="true" />}
+                    <span className="flex-1 min-w-0 break-words text-sm text-tinta">
+                      {leccion.titulo}
+                      {leccion.vista_previa && <span className="ml-2 text-xs font-semibold text-verde-oscuro">Vista previa</span>}
+                      {duracion(leccion.duracion_seg) && <span className="ml-2 text-xs text-tinta-suave">{duracion(leccion.duracion_seg)}</span>}
+                    </span>
+                  </div>
                   {leccion.video && ESTADO_DEL_VIDEO[leccion.video.estado] && (
                     <span title={leccion.video.mensaje || undefined}
-                      className={`text-xs font-semibold px-2 py-0.5 rounded-full ${ESTADO_DEL_VIDEO[leccion.video.estado][1]}`}>
+                      className={`shrink-0 whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full ${ESTADO_DEL_VIDEO[leccion.video.estado][1]}`}>
                       {ESTADO_DEL_VIDEO[leccion.video.estado][0]}
                     </span>
                   )}
-                  <button type="button" className={BOTON_ICONO} aria-label={`Editar ${leccion.titulo}`} onClick={() => setEditando(leccion.id)}>
-                    <Pencil className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  <button type="button" className={BOTON_ICONO} aria-label={`Subir ${leccion.titulo}`} disabled={j === 0}
-                    onClick={() => ejecutar(() => mover(modulo.lecciones, j, -1, 'cursos/admin/lecciones.php'))}>
-                    <ArrowUp className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  <button type="button" className={BOTON_ICONO} aria-label={`Bajar ${leccion.titulo}`} disabled={j === modulo.lecciones.length - 1}
-                    onClick={() => ejecutar(() => mover(modulo.lecciones, j, 1, 'cursos/admin/lecciones.php'))}>
-                    <ArrowDown className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                  <Borrar etiqueta={`Borrar ${leccion.titulo}`}
-                    alBorrar={() => ejecutar(() => api('cursos/admin/lecciones.php', { method: 'DELETE', query: { id: leccion.id } }))} />
+                  <div className="flex items-center ml-auto">
+                    <button type="button" className={BOTON_ICONO} aria-label={`Editar ${leccion.titulo}`} onClick={() => setEditando(leccion.id)}>
+                      <Pencil className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button type="button" className={BOTON_ICONO} aria-label={`Subir ${leccion.titulo}`} disabled={j === 0}
+                      onClick={() => ejecutar(() => mover(modulo.lecciones, j, -1, 'cursos/admin/lecciones.php'))}>
+                      <ArrowUp className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <button type="button" className={BOTON_ICONO} aria-label={`Bajar ${leccion.titulo}`} disabled={j === modulo.lecciones.length - 1}
+                      onClick={() => ejecutar(() => mover(modulo.lecciones, j, 1, 'cursos/admin/lecciones.php'))}>
+                      <ArrowDown className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                    <Borrar etiqueta={`Borrar ${leccion.titulo}`}
+                      alBorrar={() => ejecutar(() => api('cursos/admin/lecciones.php', { method: 'DELETE', query: { id: leccion.id } }))} />
+                  </div>
                 </div>
                 {editando === leccion.id && (
                   <div className="mt-3">
@@ -186,7 +193,7 @@ function Temario({ curso, modulos, alActualizar }) {
             ))}
           </ul>
 
-          <div className="px-5 py-3">
+          <div className="px-3 sm:px-5 py-3">
             {editando === `nueva-${modulo.id}` ? (
               <EditorDeLeccion curso={curso} moduloId={modulo.id} leccion={null}
                 alGuardar={alGuardarLeccion} alCerrar={() => setEditando(null)} />
@@ -209,7 +216,7 @@ function Temario({ curso, modulos, alActualizar }) {
           maxLength={200}
           onChange={(e) => setNuevoModulo(e.target.value)}
         />
-        <button type="submit" className={BOTON} disabled={!nuevoModulo.trim()}>
+        <button type="submit" className={`${BOTON} shrink-0 whitespace-nowrap`} disabled={!nuevoModulo.trim()}>
           <Plus className="w-4 h-4" aria-hidden="true" />
           Agregar módulo
         </button>

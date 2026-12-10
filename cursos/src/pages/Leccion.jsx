@@ -10,6 +10,7 @@ import MaterialesDelAlumno from '../components/alumno/MaterialesDelAlumno';
 import { crearSeguimiento, desdeDonde } from '../video/seguimiento';
 import NoEncontrada from './NoEncontrada';
 import { BotonDeCompra, useCurso } from './Curso';
+import { LINK_SUELTO } from './admin/estilos';
 
 /** Marca una lección como completada en el temario que ya está en pantalla. */
 function conCompletada(datos, leccionId) {
@@ -142,15 +143,15 @@ function Leccion() {
   const siguiente = indice >= 0 && indice < lecciones.length - 1 ? lecciones[indice + 1] : null;
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[1fr_20rem]">
+    <div className="grid gap-8 lg:gap-10 lg:grid-cols-[1fr_20rem]">
       <div className="space-y-6 min-w-0">
-        <Link to={`/c/${curso.slug}`} className="inline-flex items-center gap-1 text-sm font-semibold text-tinta-media hover:text-verde-oscuro">
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          {curso.titulo}
+        <Link to={`/c/${curso.slug}`} className={`${LINK_SUELTO} max-w-full text-tinta-media hover:text-verde-oscuro`}>
+          <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">{curso.titulo}</span>
         </Link>
 
         {problema && problema.status === 403 ? (
-          <div className="rounded-2xl border border-borde bg-papel-hueso p-8 text-center space-y-4">
+          <div className="rounded-2xl border border-borde bg-papel-hueso p-6 sm:p-8 text-center space-y-4">
             <Lock className="w-8 h-8 mx-auto text-tinta-media" aria-hidden="true" />
             <p className="font-semibold text-tinta">{problema.mensaje}</p>
             <BotonDeCompra compra={compra} />
@@ -171,7 +172,7 @@ function Leccion() {
             )}
 
             <header className="flex flex-wrap items-start justify-between gap-4">
-              <h1 className="text-2xl sm:text-3xl font-bold text-tinta">{leccion.titulo}</h1>
+              <h1 className="min-w-0 text-2xl sm:text-3xl font-bold text-tinta break-words">{leccion.titulo}</h1>
               {mide && leccion.completada && (
                 <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-verde-oscuro">
                   <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
@@ -186,7 +187,7 @@ function Leccion() {
               <button
                 type="button"
                 onClick={() => seguimiento && seguimiento.fin()}
-                className="inline-flex items-center gap-2 border border-borde-fuerte text-tinta text-sm font-semibold px-5 py-2.5 rounded-full hover:border-tinta"
+                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 min-h-[44px] border border-borde-fuerte text-tinta text-sm font-semibold px-5 py-2.5 rounded-full hover:border-tinta"
               >
                 <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                 Marcar como completada
@@ -196,7 +197,7 @@ function Leccion() {
             <MaterialesDelAlumno materiales={leccion.materiales} titulo="Materiales de esta lección" />
 
             {!conAcceso && compra && (
-              <div className="rounded-2xl border border-borde p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="rounded-2xl border border-borde p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
                 <p className="text-sm text-tinta">Esta es una clase de muestra. Para ver el curso completo:</p>
                 <BotonDeCompra compra={compra} />
               </div>
@@ -206,13 +207,13 @@ function Leccion() {
 
         <nav aria-label="Lecciones" className="flex justify-between gap-4 pt-4 border-t border-borde">
           {anterior && puedeAbrir(anterior, conAcceso) ? (
-            <Link to={`/c/${curso.slug}/leccion/${anterior.id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-tinta hover:text-verde-oscuro">
+            <Link to={`/c/${curso.slug}/leccion/${anterior.id}`} className={`${LINK_SUELTO} px-1 text-tinta hover:text-verde-oscuro`}>
               <ArrowLeft className="w-4 h-4" aria-hidden="true" />
               Anterior
             </Link>
           ) : <span />}
           {siguiente && puedeAbrir(siguiente, conAcceso) ? (
-            <Link to={`/c/${curso.slug}/leccion/${siguiente.id}`} className="inline-flex items-center gap-1 text-sm font-semibold text-tinta hover:text-verde-oscuro">
+            <Link to={`/c/${curso.slug}/leccion/${siguiente.id}`} className={`${LINK_SUELTO} px-1 text-tinta hover:text-verde-oscuro`}>
               Siguiente
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </Link>
@@ -220,7 +221,7 @@ function Leccion() {
         </nav>
       </div>
 
-      <aside>
+      <aside className="min-w-0">
         <Temario slug={curso.slug} modulos={modulos} conAcceso={conAcceso} actual={leccion ? leccion.id : null} />
       </aside>
     </div>
