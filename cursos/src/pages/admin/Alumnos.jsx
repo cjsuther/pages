@@ -18,7 +18,43 @@ function fecha(valor) {
   return `${d}/${m}/${a}`;
 }
 
-/** Quiénes tienen (o tuvieron) el curso, con su avance, y el Excel. */
+/** Cómo le fue en una evaluación: aprobada, sin hacer, no aprobada o sin intentos. */
+function ResultadoDeEvaluacion({ evaluacion, alHabilitar }) {
+  const intentos = evaluacion.permitidos === null
+    ? `${evaluacion.intentos} ${evaluacion.intentos === 1 ? 'intento' : 'intentos'}`
+    : `${evaluacion.intentos} de ${evaluacion.permitidos} intentos`;
+  let estado;
+  let color;
+
+  if (evaluacion.aprobado) {
+    estado = `Aprobada · ${evaluacion.mejor_puntaje}%`;
+    color = 'text-verde-oscuro bg-verde-claro';
+  } else if (evaluacion.bloqueado) {
+    estado = `Sin intentos · ${evaluacion.mejor_puntaje}%`;
+    color = 'text-red-700 bg-red-50';
+  } else if (evaluacion.intentos > 0) {
+    estado = `No aprobada · ${evaluacion.mejor_puntaje}%`;
+    color = 'text-amber-900 bg-amber-50';
+  } else {
+    estado = 'Sin hacer';
+    color = 'text-tinta-media bg-papel-hueso';
+  }
+
+  return (
+    <li className="space-y-1">
+      <span className="block text-xs text-tinta-media">{evaluacion.titulo}</span>
+      <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded-full ${color}`}>{estado}</span>
+      {evaluacion.intentos > 0 && <span className="ml-2 text-xs text-tinta-suave">{intentos}</span>}
+      {evaluacion.bloqueado && (
+        <button type="button" className="block text-xs font-semibold text-verde-oscuro hover:underline" onClick={alHabilitar}>
+          Habilitar un intento más
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** Quiénes tienen (o tuvieron) el curso, con su avance y sus evaluaciones, y el Excel. */
 function Alumnos({ curso }) {
   const [alumnos, setAlumnos] = useState(null);
   const [error, setError] = useState(null);
@@ -29,10 +65,28 @@ function Alumnos({ curso }) {
       .catch((e) => setError(e.message));
   }, [curso.id]);
 
+  /** Le da un intento más en una evaluación y actualiza la fila (todas las del mismo alumno). */
+  const habilitar = async (alumno, evaluacion) => {
+    setError(null);
+
+    try {
+      const { estado } = await api('cursos/admin/intentos.php', {
+        method: 'POST',
+        body: { cuestionario_id: evaluacion.cuestionario_id, user_id: alumno.user_id, cantidad: 1 },
+      });
+      setAlumnos((lista) => lista.map((a) => (a.user_id !== alumno.user_id ? a : {
+        ...a,
+        evaluaciones: a.evaluaciones.map((e) => (e.cuestionario_id === evaluacion.cuestionario_id ? { ...e, ...estado } : e)),
+      })));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
   const exportar = () => descargar('cursos/admin/alumnos.php', { course_id: curso.id, formato: 'excel' }, `alumnos-${curso.slug}.xlsx`)
     .catch((e) => setError(e.message));
 
-  if (error) {
+  if (error && alumnos === null) {
     return <p role="alert" className="text-sm font-semibold text-red-700">{error}</p>;
   }
 
@@ -44,8 +98,11 @@ function Alumnos({ curso }) {
     return <p className="text-sm text-tinta-media">Todavía nadie tiene este curso.</p>;
   }
 
+  const conEvaluaciones = alumnos.some((a) => (a.evaluaciones && a.evaluaciones.length) || (a.preguntas && a.preguntas.total));
+
   return (
     <div className="space-y-4">
+      {error && <p role="alert" className="text-sm font-semibold text-red-700">{error}</p>}
       <div className="flex items-center justify-between gap-4">
         <p className="text-sm text-tinta-media">
           {alumnos.filter((a) => a.estado === 'vigente').length} con acceso vigente de {alumnos.length}.
@@ -65,6 +122,7 @@ function Alumnos({ curso }) {
               <th className="px-4 py-2 font-semibold">Desde</th>
               <th className="px-4 py-2 font-semibold">Hasta</th>
               <th className="px-4 py-2 font-semibold">Avance</th>
+              {conEvaluaciones && <th className="px-4 py-2 font-semibold">Evaluaciones</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-borde">
@@ -78,6 +136,20 @@ function Alumnos({ curso }) {
                 <td className="px-4 py-2">{fecha(a.otorgado_en)}</td>
                 <td className="px-4 py-2">{a.vence_en ? fecha(a.vence_en) : 'De por vida'}</td>
                 <td className="px-4 py-2">{a.completadas} de {a.lecciones}</td>
+                {conEvaluaciones && (
+                  <td className="px-4 py-2 align-top">
+                    <ul className="space-y-2">
+                      {(a.evaluaciones || []).map((e) => (
+                        <ResultadoDeEvaluacion key={e.cuestionario_id} evaluacion={e} alHabilitar={() => habilitar(a, e)} />
+                      ))}
+                    </ul>
+                    {a.preguntas && a.preguntas.total > 0 && (
+                      <p className="mt-2 text-xs text-tinta-media">
+                        Preguntas del video: {a.preguntas.respondidas} de {a.preguntas.total} contestadas, {a.preguntas.acertadas} bien
+                      </p>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
