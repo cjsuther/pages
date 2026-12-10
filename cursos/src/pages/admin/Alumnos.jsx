@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet } from 'lucide-react';
+import { useSearchParams } from 'react-router';
+import { ClipboardList, FileSpreadsheet } from 'lucide-react';
 import { api } from '../../api/cliente';
 import { descargar } from './Materiales';
 import { BOTON_SECUNDARIO } from './estilos';
+import RespuestasDelAlumno from './RespuestasDelAlumno';
 
 const ESTADOS = { vigente: 'Vigente', vencido: 'Vencido', revocado: 'Revocado' };
 const ORIGENES = { compra: 'Compra', gratis: 'Gratis', regalo: 'Regalo', manual: 'Manual' };
@@ -54,10 +56,28 @@ function ResultadoDeEvaluacion({ evaluacion, alHabilitar }) {
   );
 }
 
-/** Quiénes tienen (o tuvieron) el curso, con su avance y sus evaluaciones, y el Excel. */
+/**
+ * Quiénes tienen (o tuvieron) el curso, con su avance y sus evaluaciones, y
+ * el Excel. Desde cada uno se abre el detalle de lo que contestó; el alumno
+ * abierto va en la dirección (&alumno=), como la solapa, para poder volver.
+ */
 function Alumnos({ curso }) {
   const [alumnos, setAlumnos] = useState(null);
   const [error, setError] = useState(null);
+  const [params, setParams] = useSearchParams();
+  const elegidoId = params.get('alumno');
+
+  const verRespuestas = (alumno) => {
+    const nuevos = new URLSearchParams(params);
+
+    if (alumno) {
+      nuevos.set('alumno', String(alumno.user_id));
+    } else {
+      nuevos.delete('alumno');
+    }
+
+    setParams(nuevos);
+  };
 
   useEffect(() => {
     api('cursos/admin/alumnos.php', { query: { course_id: curso.id } })
@@ -96,6 +116,12 @@ function Alumnos({ curso }) {
 
   if (alumnos.length === 0) {
     return <p className="text-sm text-tinta-media">Todavía nadie tiene este curso.</p>;
+  }
+
+  const elegido = elegidoId ? alumnos.find((a) => String(a.user_id) === elegidoId) : null;
+
+  if (elegido) {
+    return <RespuestasDelAlumno curso={curso} alumno={elegido} alVolver={() => verRespuestas(null)} />;
   }
 
   const conEvaluaciones = alumnos.some((a) => (a.evaluaciones && a.evaluaciones.length) || (a.preguntas && a.preguntas.total));
@@ -154,6 +180,14 @@ function Alumnos({ curso }) {
                         Preguntas del video: {a.preguntas.respondidas} de {a.preguntas.total} contestadas, {a.preguntas.acertadas} bien
                       </p>
                     )}
+                    <button
+                      type="button"
+                      className="mt-1 inline-flex items-center gap-1.5 min-h-[44px] text-xs font-semibold text-verde-oscuro hover:underline"
+                      onClick={() => verRespuestas(a)}
+                    >
+                      <ClipboardList className="w-4 h-4" aria-hidden="true" />
+                      Ver respuestas<span className="sr-only"> de {a.nombre || a.email}</span>
+                    </button>
                   </td>
                 )}
               </tr>

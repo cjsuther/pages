@@ -184,6 +184,8 @@ class CursosHandler
             'cuestionarios'   => $cuestionarios,
             // Si es la lección con la evaluación que falta aprobar para seguir.
             'es_tope'         => $bloqueo['tope'] === $id,
+            // Si el curso deja saltar hacia adelante en el video (si no, el reproductor no lo deja).
+            'permitir_adelantar' => !empty($leccion['curso_permitir_adelantar']),
         ]]);
     }
 
@@ -193,7 +195,7 @@ class CursosHandler
      * creador en un curso sin publicar, aunque tenga acceso: responde
      * guardado: false sin anotar nada.
      *
-     * Un video llegado al 90 % de su duración (la que guardó el editor) queda
+     * Un video llegado al 95 % de su duración (la que guardó el editor) queda
      * completado aunque el navegador no lo diga: el reproductor también lo
      * marca, con la duración que informa el servicio.
      */

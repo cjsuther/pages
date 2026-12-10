@@ -28,11 +28,39 @@ export function BotonDeVistaPrevia({ slug, titulo = null, className = '' }) {
   );
 }
 
-/** La franja de arriba del curso y de la lección cuando el creador mira un curso sin publicar. */
-export function FranjaDeVistaPrevia({ curso }) {
-  const texto = curso.estado === 'archivado'
-    ? 'Vista previa: este curso está archivado'
-    : 'Vista previa: este curso todavía no está publicado';
+/**
+ * Por qué lo que hace quien mira no queda como progreso, o null si queda:
+ *   'vista_previa'  el creador mira su curso sin publicar
+ *   'creador'       el creador mira su curso publicado sin tenerlo como alumno
+ * (la API sólo guarda avance con acceso; sin esto, el creador probaba el
+ * curso publicado y no veía por qué no se le registraba nada).
+ */
+export function motivoSinProgreso(datos) {
+  if (esVistaPreviaDelCreador(datos)) {
+    return 'vista_previa';
+  }
+
+  return datos && datos.creador && !datos.acceso ? 'creador' : null;
+}
+
+const TEXTOS = {
+  borrador: ['Vista previa: este curso todavía no está publicado.', 'En vista previa tu avance no se guarda, ni tus respuestas: así no se mezclan con las de los alumnos.'],
+  archivado: ['Vista previa: este curso está archivado.', 'En vista previa tu avance no se guarda, ni tus respuestas: así no se mezclan con las de los alumnos.'],
+  creador: ['Lo ves como creador:', 'tu avance no se guarda porque no tenés el curso como alumno. Tus respuestas se corrigen, pero tampoco quedan.'],
+};
+
+/**
+ * La franja de arriba del curso y de la lección cuando el creador mira su
+ * curso y lo que hace no queda (motivoSinProgreso).
+ */
+export function FranjaDeVistaPrevia({ curso, motivo = 'vista_previa' }) {
+  let clave = 'creador';
+
+  if (motivo === 'vista_previa') {
+    clave = curso.estado === 'archivado' ? 'archivado' : 'borrador';
+  }
+
+  const [titulo, detalle] = TEXTOS[clave];
 
   return (
     <div
@@ -40,8 +68,8 @@ export function FranjaDeVistaPrevia({ curso }) {
       className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm text-tinta"
     >
       <p className="min-w-0">
-        <span className="font-semibold">{texto}.</span>{' '}
-        <span className="text-tinta-media">Lo que hagas acá no se guarda como progreso ni como respuestas de alumno.</span>
+        <span className="font-semibold">{titulo}</span>{' '}
+        <span>{detalle}</span>
       </p>
       <Link
         to={`/admin/cursos/${curso.id}`}

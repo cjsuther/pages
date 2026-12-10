@@ -13,7 +13,7 @@ import { resuelta } from '../video/placas';
 import NoEncontrada from './NoEncontrada';
 import { BotonDeCompra, useCurso } from './Curso';
 import { LINK_SUELTO } from './admin/estilos';
-import { FranjaDeVistaPrevia, esVistaPreviaDelCreador } from '../components/VistaPrevia';
+import { FranjaDeVistaPrevia, esVistaPreviaDelCreador, motivoSinProgreso } from '../components/VistaPrevia';
 
 /** Marca una lección como completada en el temario que ya está en pantalla. */
 function conCompletada(datos, leccionId) {
@@ -173,6 +173,7 @@ function Leccion() {
   }
 
   const { curso, acceso, creador, modulos, compra } = datos;
+  const sinProgreso = motivoSinProgreso(datos);
   const conAcceso = Boolean(acceso) || creador;
   const lecciones = enOrden(modulos);
   const indice = lecciones.findIndex((l) => String(l.id) === String(id));
@@ -187,7 +188,7 @@ function Leccion() {
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      {vistaPrevia && <div className="lg:col-span-2"><FranjaDeVistaPrevia curso={curso} /></div>}
+      {sinProgreso && <div className="lg:col-span-2"><FranjaDeVistaPrevia curso={curso} motivo={sinProgreso} /></div>}
       <div className="space-y-6 min-w-0">
         <Link to={`/c/${curso.slug}`} className={`${LINK_SUELTO} max-w-full text-tinta-media hover:text-verde-oscuro`}>
           <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -216,6 +217,9 @@ function Leccion() {
                 titulo={leccion.titulo}
                 inicio={desdeDonde(leccion.segundos_vistos, leccion.duracion_seg, leccion.completada)}
                 cuestionarios={leccion.cuestionarios || []}
+                // Salvo que el curso lo permita, no se adelanta lo que no se vio (una vez completada, sí).
+                sinAdelantar={!leccion.permitir_adelantar && !leccion.completada}
+                vistoHasta={leccion.segundos_vistos}
                 alProgreso={seguimiento ? (s, d) => seguimiento.posicion(s, d) : undefined}
                 alPausa={seguimiento ? (s) => seguimiento.pausa(s) : undefined}
                 alFin={seguimiento ? () => seguimiento.fin() : undefined}

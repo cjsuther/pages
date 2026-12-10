@@ -80,6 +80,8 @@ function leccionDeVideo(cambios = {}) {
   return {
     id: 21, titulo: 'La mano izquierda', tipo: 'video', orden: 0, vista_previa: false, duracion_seg: 600, contenido: null,
     segundos_vistos: 0, completada: false, materiales: [], curso_slug: 'guitarra', es_tope: false,
+    // Estos tests saltan por el video a propósito: el bloqueo de adelantar se prueba en alumno.test.jsx.
+    permitir_adelantar: true,
     video: { proveedor: 'youtube', id: 'dQw4w9WgXcQ', hash: null, estado: 'ok' },
     cuestionarios: [placa()],
     ...cambios,

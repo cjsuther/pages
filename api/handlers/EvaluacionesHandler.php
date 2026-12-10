@@ -90,7 +90,7 @@ class EvaluacionesHandler
         if ($guardar) {
             $numero = ($fila === null ? 0 : $fila['intentos']) + 1;
 
-            if (!Evaluaciones::anotarIntento($db, $c['id'], $userId, $numero, $resultado)) {
+            if (!Evaluaciones::anotarIntento($db, $c['id'], $userId, $numero, $resultado, $c)) {
                 return Response::error(409, 'Ese intento ya se anotó. Recargá la página.');
             }
 
@@ -259,6 +259,40 @@ class EvaluacionesHandler
         $filas = Evaluaciones::filasDelAlumno($db, $alumnoId, $c['course_id']);
 
         return Response::ok(['estado' => Evaluaciones::estado($c, isset($filas[$c['id']]) ? $filas[$c['id']] : null)]);
+    }
+
+    /**
+     * GET ?course_id=&user_id=: lo que contestó un alumno en todas las
+     * preguntas y evaluaciones del curso, intento por intento y pregunta por
+     * pregunta (Evaluaciones::respuestasDelAlumno). Sólo quien administra la
+     * página del curso, y de alguien que tiene o tuvo el curso.
+     */
+    public static function respuestas($db, Request $req)
+    {
+        if (!CursosAdminHandler::conSesion($db, $req)) {
+            return Response::unauthorized();
+        }
+
+        if ($req->method !== 'GET') {
+            return Response::methodNotAllowed();
+        }
+
+        $cursoId = $req->param('course_id');
+        $curso = is_numeric($cursoId) ? Cursos::porId($db, (int) $cursoId) : null;
+
+        if ($curso === null || !self::puedeEditar($db, $req, $curso['page_id'])) {
+            return Response::notFound('Curso no encontrado');
+        }
+
+        $alumnoId = $req->param('user_id');
+
+        if (!is_numeric($alumnoId) || !self::esAlumno($db, $curso['id'], (int) $alumnoId)) {
+            return Response::notFound('Alumno no encontrado');
+        }
+
+        return Response::ok([
+            'cuestionarios' => Evaluaciones::respuestasDelAlumno($db, (int) $curso['id'], (int) $alumnoId),
+        ]);
     }
 
     // ============================================================= internos

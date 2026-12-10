@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, EyeOff, Upload } from 'lucide-react';
 import { api } from '../../api/cliente';
 import { useTitulo } from '../../hooks/useTitulo';
@@ -11,7 +11,89 @@ import { BotonDeVistaPrevia } from '../../components/VistaPrevia';
 import { BOTON, BOTON_SECUNDARIO, CAMPO, CASILLA, CASILLA_INPUT, ETIQUETA, LINK_SUELTO, TARJETA } from './estilos';
 
 const ESTADOS = { borrador: 'Borrador', publicado: 'Publicado', archivado: 'Archivado' };
-const PESTANAS = [['contenido', 'Contenido'], ['materiales', 'Materiales'], ['alumnos', 'Alumnos']];
+// Las solapas del editor. La activa va en la dirección (?solapa=contenido):
+// al recargar, al volver de la vista previa o con el botón Atrás, se vuelve
+// a la misma. Sin solapa (o con una que no existe), Contenido: es lo que más
+// se toca.
+export const SOLAPAS = [
+  ['informacion', 'Información'],
+  ['contenido', 'Contenido'],
+  ['material', 'Material'],
+  ['alumnos', 'Alumnos'],
+];
+const POR_DEFECTO = 'contenido';
+
+function solapaValida(valor) {
+  return SOLAPAS.some(([clave]) => clave === valor) ? valor : POR_DEFECTO;
+}
+
+/**
+ * La fila de solapas. En el celular no entran las cuatro a lo ancho: la fila
+ * se desliza de costado y la activa queda a la vista. Con el teclado, las
+ * flechas pasan de una a otra (el patrón de pestañas de ARIA).
+ */
+function Solapas({ activa, alElegir }) {
+  const botones = useRef({});
+
+  useEffect(() => {
+    const el = botones.current[activa];
+
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [activa]);
+
+  const conTeclado = (e) => {
+    const i = SOLAPAS.findIndex(([clave]) => clave === activa);
+    let j = null;
+
+    if (e.key === 'ArrowRight') j = (i + 1) % SOLAPAS.length;
+    if (e.key === 'ArrowLeft') j = (i - 1 + SOLAPAS.length) % SOLAPAS.length;
+    if (e.key === 'Home') j = 0;
+    if (e.key === 'End') j = SOLAPAS.length - 1;
+
+    if (j !== null) {
+      e.preventDefault();
+      const clave = SOLAPAS[j][0];
+      alElegir(clave);
+      const el = botones.current[clave];
+
+      if (el) {
+        el.focus();
+      }
+    }
+  };
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Partes del curso"
+      onKeyDown={conTeclado}
+      className="-mx-4 px-4 sm:mx-0 sm:px-0 flex gap-1 sm:gap-2 border-b border-borde overflow-x-auto overscroll-x-contain snap-x [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {SOLAPAS.map(([clave, nombre]) => {
+        const elegida = activa === clave;
+
+        return (
+          <button
+            key={clave}
+            ref={(el) => { botones.current[clave] = el; }}
+            id={`solapa-${clave}`}
+            type="button"
+            role="tab"
+            aria-selected={elegida}
+            aria-controls={`panel-${clave}`}
+            tabIndex={elegida ? 0 : -1}
+            onClick={() => alElegir(clave)}
+            className={`shrink-0 snap-start min-h-[44px] min-w-[44px] px-4 py-2 text-sm font-semibold whitespace-nowrap border-b-2 -mb-px ${elegida ? 'border-tinta text-tinta' : 'border-transparent text-tinta-media hover:text-tinta'}`}
+          >
+            {nombre}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function datosDelFormulario(curso) {
   return {
@@ -20,6 +102,7 @@ function datosDelFormulario(curso) {
     precio: curso.precio === null || curso.precio === undefined ? '' : String(curso.precio),
     acceso_dias: curso.acceso_dias === null || curso.acceso_dias === undefined ? '' : String(curso.acceso_dias),
     cargos_al_comprador: Boolean(curso.cargos_al_comprador),
+    permitir_adelantar: Boolean(curso.permitir_adelantar),
   };
 }
 
@@ -66,6 +149,15 @@ function DatosDelCurso({ curso, alActualizar }) {
         <input type="checkbox" className={CASILLA_INPUT} checked={datos.cargos_al_comprador} onChange={cambiar('cargos_al_comprador')} />
         Las comisiones (Mercado Pago y Rezon.ar) las paga quien compra
       </label>
+      <div>
+        <label className={CASILLA}>
+          <input type="checkbox" className={CASILLA_INPUT} checked={datos.permitir_adelantar} onChange={cambiar('permitir_adelantar')} />
+          Dejar que los alumnos adelanten los videos
+        </label>
+        <p className="mt-1 text-xs text-tinta-media">
+          Si no lo tildás, en las lecciones que todavía no completaron pueden volver atrás pero no saltar lo que no vieron.
+        </p>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className={BOTON} disabled={Boolean(estado && estado.guardando)}>Guardar datos</button>
         {estado && estado.mensaje && <span role="status" className="text-sm text-verde-oscuro">{estado.mensaje}</span>}
@@ -75,13 +167,52 @@ function DatosDelCurso({ curso, alActualizar }) {
   );
 }
 
-/** /admin/cursos/:id — el editor de un curso. */
+/** Publicar o despublicar, con lo que significa cada cosa. */
+function Publicacion({ curso, alActualizar }) {
+  const [error, setError] = useState(null);
+  const publicado = curso.estado === 'publicado';
+
+  const cambiarEstado = async (estado) => {
+    setError(null);
+
+    try {
+      alActualizar(await api('cursos/admin/publicar.php', { method: 'POST', body: { id: curso.id, estado } }));
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  return (
+    <section aria-label="Publicación" className={`${TARJETA} space-y-3`}>
+      <h2 className="text-base font-semibold text-tinta">Publicación</h2>
+      <p className="text-sm text-tinta-media">
+        {publicado ? (
+          <>Está publicado en <span className="break-all">{curso.url}</span>. Al despublicarlo deja de venderse; quienes ya lo tienen siguen entrando.</>
+        ) : 'Todavía no está a la venta: sólo lo ves vos, en la vista previa.'}
+      </p>
+      {publicado ? (
+        <button type="button" className={`${BOTON_SECUNDARIO} w-full sm:w-auto`} onClick={() => cambiarEstado('borrador')}>
+          <EyeOff className="w-4 h-4" aria-hidden="true" />
+          Despublicar
+        </button>
+      ) : (
+        <button type="button" className={`${BOTON} w-full sm:w-auto`} onClick={() => cambiarEstado('publicado')}>
+          <Upload className="w-4 h-4" aria-hidden="true" />
+          Publicar
+        </button>
+      )}
+      {error && <p role="alert" className="font-semibold text-red-700">{error}</p>}
+    </section>
+  );
+}
+
+/** /admin/cursos/:id — el editor de un curso, en solapas. */
 function EditorDeCurso() {
   const { id } = useParams();
+  const [params, setParams] = useSearchParams();
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState(null);
-  const [errorDeEstado, setErrorDeEstado] = useState(null);
-  const [pestana, setPestana] = useState('contenido');
+  const solapa = solapaValida(params.get('solapa'));
   useTitulo(datos ? `Editar ${datos.curso.titulo}` : 'Editar curso');
 
   useEffect(() => {
@@ -92,14 +223,14 @@ function EditorDeCurso() {
 
   const actualizar = (r) => setDatos({ curso: r.curso, modulos: r.modulos });
 
-  const cambiarEstado = async (estado) => {
-    setErrorDeEstado(null);
-
-    try {
-      actualizar(await api('cursos/admin/publicar.php', { method: 'POST', body: { id: datos.curso.id, estado } }));
-    } catch (e) {
-      setErrorDeEstado(e.message);
+  const elegir = (clave) => {
+    if (clave === solapa) {
+      return;
     }
+
+    const nuevos = new URLSearchParams(params);
+    nuevos.set('solapa', clave);
+    setParams(nuevos);
   };
 
   if (error) {
@@ -116,7 +247,6 @@ function EditorDeCurso() {
   }
 
   const { curso, modulos } = datos;
-  const publicado = curso.estado === 'publicado';
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -128,56 +258,24 @@ function EditorDeCurso() {
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl sm:text-3xl font-bold text-tinta break-words">{curso.titulo}</h1>
-          <p className="mt-1 text-sm text-tinta-media">
-            {ESTADOS[curso.estado] || curso.estado}
-            {publicado && <> · <span className="break-all">{curso.url}</span></>}
-          </p>
+          <p className="mt-1 text-sm text-tinta-media">{ESTADOS[curso.estado] || curso.estado}</p>
         </div>
-        <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 shrink-0">
-          <BotonDeVistaPrevia slug={curso.slug} className="w-full sm:w-auto" />
-          {publicado ? (
-            <button type="button" className={`${BOTON_SECUNDARIO} w-full sm:w-auto`} onClick={() => cambiarEstado('borrador')}>
-              <EyeOff className="w-4 h-4" aria-hidden="true" />
-              Despublicar
-            </button>
-          ) : (
-            <button type="button" className={`${BOTON} w-full sm:w-auto`} onClick={() => cambiarEstado('publicado')}>
-              <Upload className="w-4 h-4" aria-hidden="true" />
-              Publicar
-            </button>
-          )}
-        </div>
+        <BotonDeVistaPrevia slug={curso.slug} className="w-full sm:w-auto shrink-0" />
       </header>
 
-      {errorDeEstado && <p role="alert" className="font-semibold text-red-700">{errorDeEstado}</p>}
-      {publicado && (
-        <p className="text-sm text-tinta-media">
-          Al despublicarlo deja de venderse; quienes ya lo tienen siguen entrando.
-        </p>
-      )}
-
-      <DatosDelCurso key={curso.id} curso={curso} alActualizar={actualizar} />
-      <Portada curso={curso} alActualizar={actualizar} />
-
       <div>
-        <div role="tablist" aria-label="Partes del curso" className="flex gap-1 sm:gap-2 border-b border-borde overflow-x-auto">
-          {PESTANAS.map(([clave, nombre]) => (
-            <button
-              key={clave}
-              type="button"
-              role="tab"
-              aria-selected={pestana === clave}
-              onClick={() => setPestana(clave)}
-              className={`shrink-0 min-h-[44px] px-3 sm:px-4 py-2 text-sm font-semibold border-b-2 ${pestana === clave ? 'border-tinta text-tinta' : 'border-transparent text-tinta-media hover:text-tinta'}`}
-            >
-              {nombre}
-            </button>
-          ))}
-        </div>
-        <div role="tabpanel" className="pt-6">
-          {pestana === 'contenido' && <Temario curso={curso} modulos={modulos} alActualizar={actualizar} />}
-          {pestana === 'materiales' && <Materiales curso={curso} modulos={modulos} />}
-          {pestana === 'alumnos' && <Alumnos curso={curso} />}
+        <Solapas activa={solapa} alElegir={elegir} />
+        <div role="tabpanel" id={`panel-${solapa}`} aria-labelledby={`solapa-${solapa}`} className="pt-6">
+          {solapa === 'informacion' && (
+            <div className="space-y-6">
+              <Publicacion curso={curso} alActualizar={actualizar} />
+              <DatosDelCurso key={curso.id} curso={curso} alActualizar={actualizar} />
+              <Portada curso={curso} alActualizar={actualizar} />
+            </div>
+          )}
+          {solapa === 'contenido' && <Temario curso={curso} modulos={modulos} alActualizar={actualizar} />}
+          {solapa === 'material' && <Materiales curso={curso} modulos={modulos} />}
+          {solapa === 'alumnos' && <Alumnos curso={curso} />}
         </div>
       </div>
     </div>

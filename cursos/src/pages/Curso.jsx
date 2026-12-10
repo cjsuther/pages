@@ -9,7 +9,7 @@ import Temario, { dondeSeguir, enOrden } from '../components/alumno/Temario';
 import Texto from '../components/alumno/Texto';
 import MaterialesDelAlumno from '../components/alumno/MaterialesDelAlumno';
 import NoEncontrada from './NoEncontrada';
-import { FranjaDeVistaPrevia, esVistaPreviaDelCreador } from '../components/VistaPrevia';
+import { FranjaDeVistaPrevia, esVistaPreviaDelCreador, motivoSinProgreso } from '../components/VistaPrevia';
 import { fecha } from './MisCursos';
 
 /** El botón para comprar el curso en rezon.ar (la página del producto). */
@@ -89,22 +89,18 @@ function Curso() {
   const lecciones = enOrden(modulos);
   const siguiente = dondeSeguir(modulos, conAcceso);
   const vistaPrevia = esVistaPreviaDelCreador(datos);
+  const sinProgreso = motivoSinProgreso(datos);
   const empezado = lecciones.some((l) => l.completada || l.segundos_vistos > 0);
 
   return (
     <div className="grid gap-8 lg:gap-10 lg:grid-cols-[1fr_20rem]">
-      {vistaPrevia && <div className="lg:col-span-2"><FranjaDeVistaPrevia curso={curso} /></div>}
+      {sinProgreso && <div className="lg:col-span-2"><FranjaDeVistaPrevia curso={curso} motivo={sinProgreso} /></div>}
       <div className="space-y-8 min-w-0">
         {curso.portada_url && (
           <img src={curso.portada_url} alt="" className="w-full aspect-video object-cover rounded-2xl bg-papel-hueso" />
         )}
 
         <header className="space-y-4">
-          {creador && !acceso && !vistaPrevia && (
-            <p className="inline-block text-xs font-semibold text-verde-oscuro bg-verde-claro px-3 py-1 rounded-full">
-              Lo ves como creador
-            </p>
-          )}
           <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-tinta break-words">{curso.titulo}</h1>
           <Texto contenido={curso.descripcion} className="text-tinta-media" />
         </header>

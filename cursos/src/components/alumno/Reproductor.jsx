@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react';
 import { urlDeEmbed } from '../../video/videos';
 import { crearReproductor } from '../../video/reproductor';
 import { crearVigilante, resuelta } from '../../video/placas';
+import { crearGuardian } from '../../video/adelanto';
 import Cuestionario from './Cuestionario';
 
 export const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya le avisamos al creador.';
@@ -21,14 +22,25 @@ export const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya
  * allá de una placa sin resolver: el vigilante vuelve el video a ella, y esa
  * posición no llega a `alProgreso`. `alResolver(respuesta, cuestionario)`
  * avisa cada vez que el alumno contesta.
+ *
+ * `sinAdelantar` (adelanto.js): no deja saltar más allá de lo ya visto
+ * (`vistoHasta`, lo que dijo la API); volver atrás, sí. El fin del video sólo
+ * cuenta si lo vio casi entero. Se puede apagar en medio (la lección se
+ * completó): desde ahí, libre.
  */
 function Reproductor({
-  video, titulo, inicio = 0, cuestionarios = [], alListo, alProgreso, alPausa, alFin, alError, alResolver,
+  video, titulo, inicio = 0, cuestionarios = [], sinAdelantar = false, vistoHasta = 0,
+  alListo, alProgreso, alPausa, alFin, alError, alResolver,
 }) {
   const iframe = useRef(null);
   const [estado, setEstado] = useState('cargando');
   const [placa, setPlaca] = useState(null);
+  const [frenado, setFrenado] = useState(0);
   const vigilante = useRef(null);
+  const bloqueo = useRef(sinAdelantar);
+  bloqueo.current = sinAdelantar;
+  // Lo visto al abrir la lección: después lo lleva el guardián.
+  const [vistoAlAbrir] = useState(() => Math.max(Number(vistoHasta) || 0, Number(inicio) || 0));
   const llamadas = useRef({});
   llamadas.current = { alListo, alProgreso, alPausa, alFin, alError, alResolver };
   const iniciales = useRef(cuestionarios);
@@ -55,7 +67,20 @@ function Reproductor({
   const pendientesIniciales = (iniciales.current || []).filter((c) => !resuelta(c));
   // El inicio vale para el primer src: cambiarlo después recargaría el video.
   const [desde] = useState(inicio);
-  const src = urlDeEmbed(video, window.location.origin, desde);
+  // Con el bloqueo al abrir se apagan los atajos de teclado del reproductor.
+  const [sinAtajos] = useState(sinAdelantar);
+  const src = urlDeEmbed(video, window.location.origin, desde, { sinAdelantar: sinAtajos });
+
+  // El aviso de "no se puede adelantar" se va solo a los pocos segundos.
+  useEffect(() => {
+    if (!frenado) {
+      return undefined;
+    }
+
+    const reloj = setTimeout(() => setFrenado(0), 4000);
+
+    return () => clearTimeout(reloj);
+  }, [frenado]);
 
   useEffect(() => {
     let activo = true;
@@ -75,6 +100,7 @@ function Reproductor({
     }
 
     let reproductor = null;
+    let duracionActual = null;
     setEstado('cargando');
     setPlaca(null);
 
@@ -83,6 +109,19 @@ function Reproductor({
         Promise.resolve(reproductor[accion](...args)).catch(() => {});
       }
     };
+
+    const guardian = crearGuardian({
+      inicial: vistoAlAbrir,
+      volver: (segundos) => enElReproductor('irA', segundos),
+      avisar: () => {
+        if (activo) {
+          setFrenado((n) => n + 1);
+        }
+      },
+    });
+    // Con el bloqueo apagado igual se lleva la cuenta de lo visto (por si se
+    // vuelve a prender), pero no se frena nada.
+    const vigila = () => bloqueo.current;
 
     vigilante.current = crearVigilante({
       placas: iniciales.current || [],
@@ -105,20 +144,55 @@ function Reproductor({
 
     crearReproductor(video, iframe.current, {
       alListo: (datos) => {
+        if (datos && Number(datos.duracion) > 0) {
+          duracionActual = Number(datos.duracion);
+        }
+
         if (activo) {
           setEstado('listo');
         }
         llamar('alListo', datos);
       },
       alProgreso: (segundos, duracion) => {
+        if (Number(duracion) > 0) {
+          duracionActual = Number(duracion);
+        }
+
+        if (vigila() && guardian.avance(segundos) === null) {
+          return;
+        }
+
+        if (!vigila()) {
+          guardian.visto(segundos);
+        }
+
         if (activo && vigilante.current.posicion(segundos)) {
           return;
         }
 
         llamar('alProgreso', segundos, duracion);
       },
-      alPausa: (segundos) => llamar('alPausa', segundos),
+      alPausa: (segundos) => {
+        // Pausado después de un salto: cuenta lo último que vio de verdad.
+        const valido = vigila() ? guardian.salto(segundos) : segundos;
+        llamar('alPausa', valido === null ? guardian.maximo : valido);
+      },
+      alSalto: (segundos) => {
+        if (vigila()) {
+          guardian.salto(segundos);
+        } else {
+          guardian.quieto();
+        }
+      },
       alFin: () => {
+        // Llegó al final saltando: vuelve a lo último que vio y sigue de ahí.
+        if (vigila() && !guardian.puedeTerminar(duracionActual)) {
+          guardian.volverAlMaximo();
+          enElReproductor('reanudar');
+
+          return;
+        }
+
         if (activo) {
           vigilante.current.fin();
         }
@@ -240,6 +314,10 @@ function Reproductor({
           </aside>
         )}
       </div>
+      {/* Fuera del iframe y siempre en la página: lo leen también los lectores de pantalla. */}
+      <p aria-live="polite" className={frenado ? 'text-sm font-semibold text-tinta' : 'sr-only'}>
+        {frenado ? 'En este curso no se puede adelantar el video: podés volver atrás, pero no saltar lo que todavía no viste.' : ''}
+      </p>
       {estado === 'sin_api' && (
         <p className="text-xs text-tinta-media">
           No pudimos conectar con el reproductor: el video se ve, pero esta vez no vamos a guardar por dónde vas.

@@ -117,6 +117,29 @@ class EvaluacionesHandlersTest extends HandlerTestCase
         $this->assertNoWrites();
     }
 
+    public function testLasRespuestasDeUnAlumnoPidenSesionGetYElCursoPropio()
+    {
+        $this->assertError(401, EvaluacionesHandler::respuestas($this->db, new Request('GET', [], ['course_id' => 3, 'user_id' => 2])));
+        $this->assertError(405, EvaluacionesHandler::respuestas($this->db, $this->post(['course_id' => 3, 'user_id' => 2], $this->user())));
+        $this->assertError(404, EvaluacionesHandler::respuestas($this->db, $this->get(['course_id' => 'x', 'user_id' => 2], $this->user())));
+
+        // Un curso de una página que no administra.
+        $this->db->onSelect('SELECT * FROM courses WHERE id', [['id' => 3, 'page_id' => 5, 'slug' => 'guitarra']]);
+        $this->assertError(404, EvaluacionesHandler::respuestas($this->db, $this->get(['course_id' => 3, 'user_id' => 2], $this->user())));
+        $this->assertFalse($this->db->ran('course_quiz_attempts'));
+    }
+
+    public function testLasRespuestasSonDeAlguienQueTuvoElCurso()
+    {
+        $this->db->onSelect('SELECT * FROM courses WHERE id', [['id' => 3, 'page_id' => 5, 'slug' => 'guitarra']]);
+        $this->puedeAdministrar();
+
+        $res = EvaluacionesHandler::respuestas($this->db, $this->get(['course_id' => 3, 'user_id' => 2], $this->user()));
+
+        $this->assertError(404, $res, 'Alumno no encontrado');
+        $this->assertFalse($this->db->ran('course_quiz_attempts'));
+    }
+
     public function testResponderUnCuestionarioQueNoExiste()
     {
         $this->db->onSelect('FROM oauth_tokens t', [[

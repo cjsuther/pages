@@ -91,6 +91,14 @@ class CursosTest extends TestCase
         $this->assertSame(UPLOAD_URL . '/uploads/abc_123.jpg', $datos['portada_url']);
     }
 
+    public function testPermitirAdelantarEsUnSiONo()
+    {
+        $this->assertSame([['permitir_adelantar' => 1], null], Cursos::datosDelCurso(['permitir_adelantar' => true], true));
+        $this->assertSame([['permitir_adelantar' => 0], null], Cursos::datosDelCurso(['permitir_adelantar' => false], true));
+        $this->assertSame([['permitir_adelantar' => 0], null], Cursos::datosDelCurso(['permitir_adelantar' => 'cualquiera'], true));
+        $this->assertArrayNotHasKey('permitir_adelantar', Cursos::datosDelCurso(['titulo' => 'Otro'], true)[0], 'si no llega, no se toca');
+    }
+
     /** Vacía, la portada se saca. */
     public function testLaPortadaVaciaSeSaca()
     {
@@ -378,10 +386,11 @@ class CursosTest extends TestCase
         $this->assertStringContainsString('COALESCE(completada_en', $llamada['sql']);
     }
 
-    public function testUnVideoSeCompletaAlNoventaPorCiento()
+    public function testUnVideoSeCompletaAlNoventaYCincoPorCiento()
     {
-        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(899, 1000));
-        $this->assertTrue(ProgresoDeCursos::llegoAlFinal(900, 1000));
+        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(900, 1000), 'al 90 % todavía no');
+        $this->assertFalse(ProgresoDeCursos::llegoAlFinal(949, 1000));
+        $this->assertTrue(ProgresoDeCursos::llegoAlFinal(950, 1000));
         $this->assertTrue(ProgresoDeCursos::llegoAlFinal(1200, 1000));
         $this->assertFalse(ProgresoDeCursos::llegoAlFinal(5000, null), 'sin duración no se adivina');
         $this->assertFalse(ProgresoDeCursos::llegoAlFinal(5000, 0));
