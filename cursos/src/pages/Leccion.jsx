@@ -9,6 +9,7 @@ import Temario, { enOrden, puedeAbrir } from '../components/alumno/Temario';
 import Texto from '../components/alumno/Texto';
 import MaterialesDelAlumno from '../components/alumno/MaterialesDelAlumno';
 import { crearSeguimiento, desdeDonde } from '../video/seguimiento';
+import { resuelta } from '../video/placas';
 import NoEncontrada from './NoEncontrada';
 import { BotonDeCompra, useCurso } from './Curso';
 
@@ -172,6 +173,9 @@ function Leccion() {
   const indice = lecciones.findIndex((l) => String(l.id) === String(id));
   const anterior = indice > 0 ? lecciones[indice - 1] : null;
   const siguiente = indice >= 0 && indice < lecciones.length - 1 ? lecciones[indice + 1] : null;
+  // Una lección de video que se quedó sin video: sus preguntas, abajo, para no trabar al alumno.
+  const sinVideo = leccion && leccion.tipo === 'video' && !leccion.video
+    ? (leccion.cuestionarios || []).filter((c) => !resuelta(c)) : [];
   // La evaluación de una lección de tipo evaluación (una sola, sin segundo).
   const evaluacion = leccion && leccion.tipo === 'evaluacion' && leccion.cuestionarios && leccion.cuestionarios.length
     ? leccion.cuestionarios[0] : null;
@@ -212,6 +216,14 @@ function Leccion() {
                 alError={avisarRoto}
                 alResolver={alResolver}
               />
+            )}
+
+            {leccion.tipo === 'video' && !leccion.video && sinVideo.length > 0 && (
+              <div className="space-y-6 rounded-2xl border border-borde bg-white p-5 sm:p-8">
+                {sinVideo.map((c) => (
+                  <Cuestionario key={c.id} cuestionario={c} alResultado={(r) => alResolver(r, c)} />
+                ))}
+              </div>
             )}
 
             {leccion.tipo === 'evaluacion' && evaluacion && (

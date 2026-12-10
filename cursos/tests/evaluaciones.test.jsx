@@ -482,6 +482,59 @@ describe('placas sobre el video', () => {
   });
 });
 
+describe('si el video no anda', () => {
+  it('con el video roto, las preguntas pendientes se contestan debajo', async () => {
+    conSesion();
+    const players = simularYouTube();
+    const pedidos = apiDelAlumno({
+      leccion: leccionDeVideo({ cuestionarios: [parcial({ id: 63, segundo: 30 }), placa({ estado: { ...SIN_HACER, intentos: 1, resuelto: true } })] }),
+      extra: { 'POST cursos/video-roto.php': { body: { avisado: true } } },
+      responder: { body: { correctas: 2, total: 2, puntaje: 100, aprobado: true, guardado: true, leccion_completada: false, detalle: [],
+        estado: { ...SIN_HACER, intentos: 1, aprobado: true, resuelto: true } } },
+    });
+
+    abrir('/c/guitarra/leccion/21');
+    await waitFor(() => expect(players).toHaveLength(1));
+    act(() => players[0].eventos.onError({ data: 100 }));
+
+    expect(await screen.findByText('Este video no está disponible por ahora; ya le avisamos al creador.')).toBeInTheDocument();
+    expect(screen.queryByText('¿Qué nota es?')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Verdadero'));
+    fireEvent.click(screen.getByLabelText('Mi'));
+    fireEvent.click(screen.getByRole('button', { name: 'Entregar' }));
+
+    expect(await screen.findByText(/¡Aprobaste!/)).toBeInTheDocument();
+    expect(cuerpoDe(pedidos.find((x) => x.clave === 'POST cursos/responder.php')).cuestionario_id).toBe(63);
+  });
+
+  it('una lección de video sin video muestra sus preguntas', async () => {
+    conSesion();
+    apiDelAlumno({ leccion: leccionDeVideo({ video: null }) });
+
+    abrir('/c/guitarra/leccion/21');
+
+    expect(await screen.findByText('¿Qué nota es?')).toBeInTheDocument();
+    expect(document.querySelector('iframe')).toBeNull();
+  });
+
+  it('sin la API del reproductor, también', async () => {
+    conSesion();
+    apiDelAlumno({ leccion: leccionDeVideo() });
+    const agregar = document.head.appendChild.bind(document.head);
+    vi.spyOn(document.head, 'appendChild').mockImplementation((nodo) => {
+      const r = agregar(nodo);
+      if (nodo.tagName === 'SCRIPT') setTimeout(() => nodo.onerror(), 0);
+      return r;
+    });
+
+    abrir('/c/guitarra/leccion/21');
+
+    expect(await screen.findByText(/no vamos a guardar por dónde vas/)).toBeInTheDocument();
+    expect(screen.getByText('¿Qué nota es?')).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+});
+
 describe('lección de evaluación y bloqueo', () => {
   function leccionDeEvaluacion(cambios = {}) {
     return {

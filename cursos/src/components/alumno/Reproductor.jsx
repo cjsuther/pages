@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { urlDeEmbed } from '../../video/videos';
 import { crearReproductor } from '../../video/reproductor';
-import { crearVigilante } from '../../video/placas';
+import { crearVigilante, resuelta } from '../../video/placas';
 import Cuestionario from './Cuestionario';
 
 export const VIDEO_NO_DISPONIBLE = 'Este video no está disponible por ahora; ya le avisamos al creador.';
@@ -31,6 +31,7 @@ function Reproductor({
   const llamadas = useRef({});
   llamadas.current = { alListo, alProgreso, alPausa, alFin, alError, alResolver };
   const iniciales = useRef(cuestionarios);
+  const pendientesIniciales = (iniciales.current || []).filter((c) => !resuelta(c));
   // El inicio vale para el primer src: cambiarlo después recargaría el video.
   const [desde] = useState(inicio);
   const src = urlDeEmbed(video, window.location.origin, desde);
@@ -133,12 +134,36 @@ function Reproductor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
 
+  // Si el video no carga, o no se puede seguir por dónde va, las placas no
+  // aparecerían nunca: las pendientes se muestran debajo, para que una
+  // evaluación no deje al alumno trabado por un video roto.
+  const respaldo = (!src || estado === 'error' || estado === 'sin_api') && pendientesIniciales.length > 0 && (
+    <div className="space-y-6 rounded-2xl border border-borde bg-white p-5 sm:p-8">
+      {pendientesIniciales.map((c) => (
+        <Cuestionario
+          key={c.id}
+          cuestionario={c}
+          alResultado={(r) => {
+            const fn = llamadas.current.alResolver;
+
+            if (fn) {
+              fn(r, c);
+            }
+          }}
+        />
+      ))}
+    </div>
+  );
+
   if (!src || estado === 'error') {
     return (
-      <div role="alert" className="flex flex-col items-center justify-center gap-3 w-full aspect-video rounded-2xl bg-papel-hueso text-center px-6">
-        <AlertTriangle className="w-8 h-8 text-tinta-media" aria-hidden="true" />
-        <p className="font-semibold text-tinta">{VIDEO_NO_DISPONIBLE}</p>
-        <p className="text-sm text-tinta-media">Podés seguir con las otras lecciones del curso.</p>
+      <div className="space-y-4">
+        <div role="alert" className="flex flex-col items-center justify-center gap-3 w-full aspect-video rounded-2xl bg-papel-hueso text-center px-6">
+          <AlertTriangle className="w-8 h-8 text-tinta-media" aria-hidden="true" />
+          <p className="font-semibold text-tinta">{VIDEO_NO_DISPONIBLE}</p>
+          <p className="text-sm text-tinta-media">Podés seguir con las otras lecciones del curso.</p>
+        </div>
+        {respaldo}
       </div>
     );
   }
@@ -183,6 +208,7 @@ function Reproductor({
           No pudimos conectar con el reproductor: el video se ve, pero esta vez no vamos a guardar por dónde vas.
         </p>
       )}
+      {respaldo}
     </div>
   );
 }
