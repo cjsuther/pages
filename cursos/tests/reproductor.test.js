@@ -77,6 +77,38 @@ describe('adaptador de YouTube', () => {
     }
   });
 
+  it('al buscar otro punto (cargando) avisa el salto y deja de preguntar la posición', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const players = simularYouTube({ duracion: 600 });
+      const ev = { alProgreso: vi.fn(), alSalto: vi.fn() };
+      await reproductorYouTube(document.createElement('iframe'), ev, { cadaMs: 500 });
+      const p = players[0];
+
+      p.tiempo = 10;
+      p.eventos.onStateChange({ data: 1 });
+      p.tiempo = 400;
+      p.eventos.onStateChange({ data: 3 });
+      expect(ev.alSalto).toHaveBeenCalledWith(400);
+      const llamadas = ev.alProgreso.mock.calls.length;
+      vi.advanceTimersByTime(2000);
+      expect(ev.alProgreso.mock.calls.length).toBe(llamadas);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Vimeo avisa el salto con seeked', async () => {
+    const players = simularVimeo({ duracion: 600 });
+    const ev = { alSalto: vi.fn() };
+    await reproductorVimeo(document.createElement('iframe'), ev);
+
+    players[0].eventos.seeked({ seconds: 321.5 });
+    players[0].eventos.seeked(undefined);
+    expect(ev.alSalto.mock.calls).toEqual([[321.5], [0]]);
+  });
+
   it('traduce los errores de la IFrame API', async () => {
     const players = simularYouTube();
     const alError = vi.fn();

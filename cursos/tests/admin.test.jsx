@@ -331,6 +331,8 @@ describe('/admin/cursos/:id', () => {
   });
 
   it('con el teclado, las flechas pasan de solapa', async () => {
+    const desplazar = vi.fn();
+    Element.prototype.scrollIntoView = desplazar;
     editor();
 
     const contenido = await screen.findByRole('tab', { name: 'Contenido' });
@@ -343,6 +345,16 @@ describe('/admin/cursos/:id', () => {
     expect(screen.getByRole('tab', { name: 'Información' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Información' }), { key: 'ArrowLeft' });
     expect(screen.getByRole('tab', { name: 'Alumnos' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Alumnos' }), { key: 'End' });
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Alumnos' }), { key: 'a' });
+    expect(screen.getByRole('tab', { name: 'Alumnos' })).toHaveAttribute('aria-selected', 'true');
+    // La solapa elegida queda a la vista (en el celular, la fila se desliza).
+    expect(desplazar).toHaveBeenCalled();
+    delete Element.prototype.scrollIntoView;
+
+    // Tocar la solapa que ya está abierta no agrega otra entrada al historial.
+    fireEvent.click(screen.getByRole('tab', { name: 'Alumnos' }));
+    expect(screen.getByTestId('donde')).toHaveTextContent('/admin/cursos/3?solapa=alumnos');
   });
 
   it('tiene el botón de vista previa, que abre el curso en otra pestaña', async () => {

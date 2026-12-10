@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import { crearGuardian, TOLERANCIA } from '../src/video/adelanto';
 import { urlDeEmbed } from '../src/video/videos';
+import { fechaYHora, textoDeRespuesta } from '../src/pages/admin/RespuestasDelAlumno';
 
 function armar(opciones = {}) {
   let reloj = 0;
@@ -99,5 +100,34 @@ describe('no dejar adelantar el video', () => {
 
     expect(urlDeEmbed({ proveedor: 'vimeo', id: '123' }, 'x', 0, { sinAdelantar: true }))
       .toBe('https://player.vimeo.com/video/123?dnt=1&keyboard=0');
+  });
+
+  it('posiciones que no son números cuentan como el principio; sin opciones usa el reloj de verdad', () => {
+    const volver = vi.fn();
+    const g = crearGuardian({ inicial: 'x', volver });
+
+    expect(g.avance(undefined)).toBe(0);
+    expect(g.salto('nada')).toBe(0);
+    expect(g.visto(null)).toBe(0);
+    expect(g.maximo).toBe(0);
+    expect(g.volverAlMaximo()).toBeNull();
+    expect(volver).toHaveBeenCalledWith(0);
+  });
+});
+
+describe('cómo se leen las respuestas en el detalle del alumno', () => {
+  it('fecha y hora', () => {
+    expect(fechaYHora('2026-12-10 14:05:33')).toBe('10/12/2026 14:05');
+    expect(fechaYHora('2026-12-10')).toBe('10/12/2026');
+    expect(fechaYHora(null)).toBe('');
+  });
+
+  it('opción, verdadero o falso, o sin respuesta', () => {
+    expect(textoDeRespuesta({ tipo: 'opcion_multiple', opciones: ['Do', 'Re'] }, 1)).toBe('Re');
+    expect(textoDeRespuesta({ tipo: 'opcion_multiple', opciones: ['Do'] }, 3)).toBe('Opción 4');
+    expect(textoDeRespuesta({ tipo: null, opciones: null }, 0)).toBe('Opción 1');
+    expect(textoDeRespuesta({ tipo: 'verdadero_falso' }, false)).toBe('Falso');
+    expect(textoDeRespuesta({ tipo: null }, true)).toBe('Verdadero');
+    expect(textoDeRespuesta({ tipo: 'opcion_multiple' }, null)).toBe('Sin respuesta');
   });
 });
