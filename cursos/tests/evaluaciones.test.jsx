@@ -756,9 +756,10 @@ describe('el editor de placas', () => {
     fireEvent.click(within(form).getByLabelText('Al final del video'));
     expect(within(form).getByLabelText('¿En qué momento del video?')).toBeDisabled();
     expect(within(form).getByLabelText('Mínimo para aprobar (%)')).toHaveValue(70);
-    expect(within(form).getByLabelText('Reintentos (además del primero)')).toHaveValue(3);
+    // Sin cantidad, los intentos son ilimitados (es el valor por defecto).
+    expect(within(form).getByLabelText('Cantidad de intentos')).toHaveValue(null);
+    expect(within(form).getByLabelText('Cantidad de intentos')).toHaveAccessibleDescription(/intentar hasta aprobar/);
     fireEvent.change(within(form).getByLabelText('Mínimo para aprobar (%)'), { target: { value: '80' } });
-    fireEvent.click(within(form).getByLabelText('Reintentos ilimitados'));
     fireEvent.change(within(form).getByLabelText('Título (opcional)'), { target: { value: 'Control' } });
 
     fireEvent.change(within(form).getByLabelText('Pregunta'), { target: { value: 'Uno' } });
@@ -779,7 +780,7 @@ describe('el editor de placas', () => {
 
     await waitFor(() => expect(pedidos.some((p) => p.clave === 'POST cursos/admin/cuestionarios.php')).toBe(true));
     expect(cuerpoDe(pedidos.find((p) => p.clave === 'POST cursos/admin/cuestionarios.php'))).toEqual({
-      leccion_id: 21, tipo: 'evaluacion', segundo: null, titulo: 'Control', minimo_aprobacion: '80', reintentos: null,
+      leccion_id: 21, tipo: 'evaluacion', segundo: null, titulo: 'Control', minimo_aprobacion: '80', intentos: null,
       preguntas: [
         { tipo: 'opcion_multiple', enunciado: 'Uno', opciones: ['A', 'B'], correcta: 0, explicacion: '', mostrar_correcta: true },
         { tipo: 'verdadero_falso', enunciado: 'Dos', correcta: false, explicacion: '', mostrar_correcta: false },
@@ -789,14 +790,20 @@ describe('el editor de placas', () => {
 
   it('edita, muestra el error de la API y borra', async () => {
     const pedidos = editor({
-      'GET cursos/admin/cuestionarios.php': { body: { cuestionarios: [guardada(), guardada({ id: 72, tipo: 'evaluacion', segundo: null, titulo: 'Final', reintentos: null })] } },
+      'GET cursos/admin/cuestionarios.php': { body: { cuestionarios: [guardada(), guardada({ id: 72, tipo: 'evaluacion', segundo: null, titulo: 'Final', reintentos: null }), guardada({ id: 73, tipo: 'evaluacion', segundo: 200, titulo: 'Control', reintentos: 2 })] } },
       'PUT cursos/admin/cuestionarios.php': { status: 400, body: { error: 'Ese momento está después del final del video.' } },
       'DELETE cursos/admin/cuestionarios.php': { body: { cuestionarios: [guardada()] } },
     });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Editar La mano izquierda' }));
     const seccion = await screen.findByRole('region', { name: 'Placas sobre el video' });
-    expect(await within(seccion).findByText('Final · 1 pregunta · 70% · reintentos ilimitados')).toBeInTheDocument();
+    expect(await within(seccion).findByText('Final · 1 pregunta · 70% · intentos ilimitados')).toBeInTheDocument();
+    // Se guarda en reintentos (además del primero); el creador ve el total de intentos.
+    expect(within(seccion).getByText('Control · 1 pregunta · 70% · 3 intentos')).toBeInTheDocument();
+    fireEvent.click(within(seccion).getByRole('button', { name: 'Editar la placa de 3:20' }));
+    expect(within(seccion).getByLabelText('Cantidad de intentos')).toHaveValue(3);
+    fireEvent.click(within(seccion).getByRole('button', { name: 'Cancelar' }));
+
 
     fireEvent.click(within(seccion).getByRole('button', { name: 'Editar la placa de 1:20' }));
     const form = within(seccion).getByRole('form', { name: 'Editar placa' });
@@ -850,7 +857,7 @@ describe('el editor de placas', () => {
 
     await waitFor(() => expect(pedidos.some((p) => p.clave === 'POST cursos/admin/cuestionarios.php')).toBe(true));
     expect(cuerpoDe(ultimo(pedidos, 'POST cursos/admin/cuestionarios.php'))).toMatchObject({
-      leccion_id: 25, tipo: 'evaluacion', segundo: null, minimo_aprobacion: '70', reintentos: '3',
+      leccion_id: 25, tipo: 'evaluacion', segundo: null, minimo_aprobacion: '70', intentos: null,
     });
     expect(await within(seccion).findByRole('button', { name: 'Editar la evaluación' })).toBeInTheDocument();
     expect(within(seccion).queryByRole('button', { name: 'Armar la evaluación' })).not.toBeInTheDocument();
@@ -867,14 +874,15 @@ describe('el editor de placas', () => {
 
   it('el cuerpo del formulario', () => {
     const base = {
-      tipo: 'pregunta', alFinal: false, momento: '0:45', titulo: '', minimo: '70', reintentos: '3', ilimitados: false,
+      tipo: 'pregunta', alFinal: false, momento: '0:45', titulo: '', minimo: '70', intentos: '3',
       preguntas: [{ tipo: 'verdadero_falso', enunciado: 'x', correcta: true, explicacion: '' }, { tipo: 'verdadero_falso', enunciado: 'y', correcta: false, explicacion: '' }],
     };
 
     expect(cuerpoDelFormulario(base, false)[0]).toEqual({
       tipo: 'pregunta', segundo: 45, titulo: '', preguntas: [{ tipo: 'verdadero_falso', enunciado: 'x', correcta: true, explicacion: '', mostrar_correcta: true }],
     });
-    expect(cuerpoDelFormulario({ ...base, momento: 'x' }, true)[0]).toMatchObject({ tipo: 'evaluacion', segundo: null, reintentos: '3' });
+    expect(cuerpoDelFormulario({ ...base, momento: 'x' }, true)[0]).toMatchObject({ tipo: 'evaluacion', segundo: null, intentos: '3' });
+    expect(cuerpoDelFormulario({ ...base, intentos: ' ' }, true)[0]).toMatchObject({ intentos: null });
     expect(cuerpoDelFormulario({ ...base, momento: 'x' }, false)[0]).toBeNull();
   });
 });

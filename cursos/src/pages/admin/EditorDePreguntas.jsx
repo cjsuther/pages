@@ -5,7 +5,6 @@ import { aSegundos, momento } from '../../video/placas';
 import { BOTON, BOTON_ICONO, BOTON_SECUNDARIO, CAMPO, ETIQUETA } from './estilos';
 
 export const MINIMO_POR_DEFECTO = 70;
-export const REINTENTOS_POR_DEFECTO = 3;
 
 function preguntaNueva(tipo = 'opcion_multiple') {
   return tipo === 'verdadero_falso'
@@ -22,8 +21,7 @@ function formularioDe(cuestionario, esLeccionDeEvaluacion) {
       momento: '',
       titulo: '',
       minimo: String(MINIMO_POR_DEFECTO),
-      reintentos: String(REINTENTOS_POR_DEFECTO),
-      ilimitados: false,
+      intentos: '', // vacío = ilimitados hasta aprobar
       preguntas: [preguntaNueva()],
     };
   }
@@ -34,8 +32,7 @@ function formularioDe(cuestionario, esLeccionDeEvaluacion) {
     momento: cuestionario.segundo === null ? '' : momento(cuestionario.segundo),
     titulo: cuestionario.titulo || '',
     minimo: String(cuestionario.minimo_aprobacion),
-    reintentos: cuestionario.reintentos === null ? String(REINTENTOS_POR_DEFECTO) : String(cuestionario.reintentos),
-    ilimitados: cuestionario.reintentos === null,
+    intentos: cuestionario.reintentos === null ? '' : String(cuestionario.reintentos + 1),
     preguntas: cuestionario.preguntas.map((p) => ({
       tipo: p.tipo,
       enunciado: p.enunciado,
@@ -65,7 +62,7 @@ export function cuerpoDelFormulario(f, esLeccionDeEvaluacion) {
     tipo: evaluacion ? 'evaluacion' : 'pregunta',
     segundo,
     titulo: f.titulo,
-    ...(evaluacion ? { minimo_aprobacion: f.minimo, reintentos: f.ilimitados ? null : f.reintentos } : {}),
+    ...(evaluacion ? { minimo_aprobacion: f.minimo, intentos: String(f.intentos).trim() === '' ? null : f.intentos } : {}),
     preguntas: (evaluacion ? f.preguntas : f.preguntas.slice(0, 1)).map((p) => ({
       tipo: p.tipo,
       enunciado: p.enunciado,
@@ -238,15 +235,15 @@ function FormularioDeCuestionario({ leccion, cuestionario, alGuardar, alCerrar }
             <input id="evaluacion-minimo" type="number" min="0" max="100" className={CAMPO} value={f.minimo}
               onChange={(e) => cambiar({ minimo: e.target.value })} />
           </div>
-          <div>
-            <label htmlFor="evaluacion-reintentos" className={ETIQUETA}>Reintentos (además del primero)</label>
-            <input id="evaluacion-reintentos" type="number" min="0" max="100" className={CAMPO} value={f.reintentos}
-              disabled={f.ilimitados} onChange={(e) => cambiar({ reintentos: e.target.value })} />
+          <div className="sm:col-span-2">
+            <label htmlFor="evaluacion-intentos" className={ETIQUETA}>Cantidad de intentos</label>
+            <input id="evaluacion-intentos" type="number" min="1" max="100" className={CAMPO} value={f.intentos}
+              placeholder="Ilimitados" aria-describedby="evaluacion-intentos-ayuda"
+              onChange={(e) => cambiar({ intentos: e.target.value })} />
+            <p id="evaluacion-intentos-ayuda" className="mt-1 text-xs text-tinta-suave">
+              Vacío: el alumno puede intentar hasta aprobar. Queda registrado su mejor puntaje.
+            </p>
           </div>
-          <label className="flex items-end gap-2 pb-2 text-sm text-tinta">
-            <input type="checkbox" checked={f.ilimitados} onChange={(e) => cambiar({ ilimitados: e.target.checked })} />
-            Reintentos ilimitados
-          </label>
         </div>
       )}
 
@@ -328,7 +325,7 @@ function EditorDePreguntas({ leccion }) {
         <h4 className="font-semibold text-tinta">{titulo}</h4>
         <p className="text-sm text-tinta-media">
           {esLeccionDeEvaluacion
-            ? 'Varias preguntas, un mínimo para aprobar y los reintentos que quieras dar.'
+            ? 'Varias preguntas, un mínimo para aprobar y, si querés, un tope de intentos.'
             : 'En el minuto que elijas el video se pausa y aparece la pregunta encima. No se puede adelantar sin contestarla.'}
         </p>
       </header>
@@ -347,7 +344,7 @@ function EditorDePreguntas({ leccion }) {
                 {!esLeccionDeEvaluacion && <span className="font-semibold tabular-nums text-tinta">{momento(c.segundo)}</span>}
                 <span className="flex-1 text-tinta">
                   {c.tipo === 'evaluacion'
-                    ? `${c.titulo || 'Evaluación'} · ${c.preguntas.length} ${c.preguntas.length === 1 ? 'pregunta' : 'preguntas'} · ${c.minimo_aprobacion}% · ${c.reintentos === null ? 'reintentos ilimitados' : `${c.reintentos} ${c.reintentos === 1 ? 'reintento' : 'reintentos'}`}`
+                    ? `${c.titulo || 'Evaluación'} · ${c.preguntas.length} ${c.preguntas.length === 1 ? 'pregunta' : 'preguntas'} · ${c.minimo_aprobacion}% · ${c.reintentos === null ? 'intentos ilimitados' : `${c.reintentos + 1} ${c.reintentos === 0 ? 'intento' : 'intentos'}`}`
                     : c.preguntas[0] && c.preguntas[0].enunciado}
                 </span>
                 <button type="button" className={BOTON_ICONO} aria-label={esLeccionDeEvaluacion ? 'Editar la evaluación' : `Editar la placa de ${momento(c.segundo)}`}

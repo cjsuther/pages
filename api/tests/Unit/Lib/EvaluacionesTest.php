@@ -49,7 +49,7 @@ class EvaluacionesTest extends TestCase
         $this->assertSame(95, $datos['segundo']);
         $this->assertNull($datos['titulo']);
         $this->assertSame(70, $datos['minimo_aprobacion']);
-        $this->assertSame(3, $datos['reintentos']);
+        $this->assertNull($datos['reintentos'], 'sin cantidad, intentos ilimitados');
         $this->assertSame([
             'tipo' => 'opcion_multiple', 'enunciado' => '¿Cuál?', 'opciones' => ['A', 'B', 'C'], 'correcta' => 2, 'explicacion' => 'Porque C',
             'mostrar_correcta' => true,
@@ -77,6 +77,11 @@ class EvaluacionesTest extends TestCase
         $this->assertNull($this->datos(['tipo' => 'evaluacion', 'reintentos' => null, 'preguntas' => [$this->vf()]])[0]['reintentos']);
         $this->assertNull($this->datos(['tipo' => 'evaluacion', 'reintentos' => 'ilimitados', 'preguntas' => [$this->vf()]])[0]['reintentos']);
         $this->assertSame(0, $this->datos(['tipo' => 'evaluacion', 'reintentos' => '0', 'preguntas' => [$this->vf()]])[0]['reintentos']);
+        // La cantidad total de intentos (lo que configura el creador) se guarda como reintentos.
+        $this->assertSame(2, $this->datos(['tipo' => 'evaluacion', 'intentos' => '3', 'preguntas' => [$this->vf()]])[0]['reintentos']);
+        $this->assertSame(0, $this->datos(['tipo' => 'evaluacion', 'intentos' => 1, 'preguntas' => [$this->vf()]])[0]['reintentos']);
+        $this->assertNull($this->datos(['tipo' => 'evaluacion', 'intentos' => '', 'preguntas' => [$this->vf()]])[0]['reintentos']);
+        $this->assertNull($this->datos(['tipo' => 'evaluacion', 'intentos' => null, 'reintentos' => 3, 'preguntas' => [$this->vf()]])[0]['reintentos']);
         $this->assertSame(85, $this->datos(['tipo' => 'evaluacion', 'minimo_aprobacion' => 85, 'preguntas' => [$this->vf()]])[0]['minimo_aprobacion']);
     }
 
@@ -101,7 +106,10 @@ class EvaluacionesTest extends TestCase
             'mínimo > 100'            => [['minimo_aprobacion' => 101, 'preguntas' => [$vf]], 'porcentaje'],
             'mínimo con coma'         => [['minimo_aprobacion' => '70.5', 'preguntas' => [$vf]], 'porcentaje'],
             'reintentos negativos'    => [['reintentos' => -1, 'preguntas' => [$vf]], 'reintentos'],
-            'reintentos de más'       => [['reintentos' => 101, 'preguntas' => [$vf]], 'reintentos'],
+            'reintentos de más'       => [['reintentos' => 100, 'preguntas' => [$vf]], 'reintentos'],
+            'cero intentos'           => [['intentos' => 0, 'preguntas' => [$vf]], 'cantidad de intentos'],
+            'intentos de más'         => [['intentos' => 101, 'preguntas' => [$vf]], 'cantidad de intentos'],
+            'intentos con coma'       => [['intentos' => '2.5', 'preguntas' => [$vf]], 'cantidad de intentos'],
             'sin preguntas'           => [['preguntas' => []], 'al menos una'],
             'preguntas no lista'      => [['preguntas' => 'hola'], 'al menos una'],
             'placa con dos'           => [['tipo' => 'pregunta', 'preguntas' => [$vf, $vf]], 'una sola pregunta'],

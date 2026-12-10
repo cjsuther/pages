@@ -208,6 +208,7 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->assertSame(30, $lista[0]['segundo']);
         $this->assertNull($lista[1]['segundo']);
         $this->assertNull($lista[1]['reintentos'], 'reintentos ilimitados');
+        $this->assertNull($lista[1]['intentos']);
         $this->assertSame(1, $lista[0]['preguntas'][0]['correcta']);
         $this->assertSame('Es Re: segundo traste.', $lista[0]['preguntas'][0]['explicacion']);
         $this->assertTrue($lista[1]['preguntas'][0]['correcta']);
@@ -220,12 +221,20 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->assertSame(70, (int) $eval['minimo_aprobacion']);
         $this->assertSame(1, (int) $eval['reintentos']);
 
-        // Los valores por defecto: 70 % y 3 reintentos.
+        // Los valores por defecto: 70 % e intentos ilimitados (NULL, aunque la
+        // columna tenga DEFAULT 3 en la migración ya aplicada).
         $porDefecto = $this->crearCuestionario($this->curso['video'], [
             'tipo' => 'evaluacion', 'segundo' => 300, 'preguntas' => [$this->opcionMultiple('x')],
         ]);
         $fila = $this->fila('SELECT * FROM course_quizzes WHERE id = ?', [$porDefecto]);
-        $this->assertSame([70, 3], [(int) $fila['minimo_aprobacion'], (int) $fila['reintentos']]);
+        $this->assertSame(70, (int) $fila['minimo_aprobacion']);
+        $this->assertNull($fila['reintentos']);
+
+        // Con cantidad de intentos: se guarda como reintentos (además del primero).
+        $conTope = $this->crearCuestionario($this->curso['video'], [
+            'tipo' => 'evaluacion', 'segundo' => 310, 'intentos' => 4, 'preguntas' => [$this->opcionMultiple('x')],
+        ]);
+        $this->assertSame(3, (int) $this->fila('SELECT reintentos FROM course_quizzes WHERE id = ?', [$conTope])['reintentos']);
 
         // Editar reemplaza las preguntas; borrar la saca.
         $r = EvaluacionesHandler::cuestionarios($this->db, $this->put([
@@ -550,7 +559,8 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->assertSame(2, (int) $this->valor('SELECT COUNT(*) FROM course_quizzes'));
         $this->assertSame(1, (int) $this->valor('SELECT COUNT(*) FROM course_quiz_attempts'));
         $this->assertSame('evaluacion', $this->valor('SELECT tipo FROM course_lessons WHERE id = ?', [$this->curso['evaluacion']]));
-        $this->assertSame(4, (int) $this->valor('SELECT COUNT(*) FROM course_questions WHERE mostrar_correcta = 1'),
+        $this->assertSame(4, (int) $this->valor('SELECT COUNT(*) FROM course_questions'));
+        $this->assertSame(1, (int) $this->valor('SELECT COUNT(*) FROM course_questions WHERE mostrar_correcta = 0'),
             'la columna nueva no pisa lo guardado');
     }
 

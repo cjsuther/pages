@@ -12,7 +12,7 @@
  *     lección, segundo NULL).
  *
  * Una evaluación tiene varias preguntas, un porcentaje mínimo para aprobar y
- * una cantidad de reintentos después del primer intento (NULL = ilimitados),
+ * una cantidad de intentos (por defecto, ilimitados hasta aprobar),
  * más los intentos extra que habilite el creador. Mientras el alumno no
  * apruebe una evaluación, las lecciones que siguen quedan bloqueadas y la
  * lección donde está no se completa (Evaluaciones::bloqueo).
@@ -37,8 +37,8 @@ class Evaluaciones
     ];
 
     const MINIMO_POR_DEFECTO = 70;
-    const REINTENTOS_POR_DEFECTO = 3;
-    const REINTENTOS_MAXIMOS = 100;
+    /** Tope de intentos configurables; sin cantidad, son ilimitados. */
+    const INTENTOS_MAXIMOS = 100;
 
     const MAX_PREGUNTAS = 50;
     const MIN_OPCIONES = 2;
@@ -111,18 +111,31 @@ class Evaluaciones
             $minimo = (int) $m;
         }
 
-        // reintentos: null (o la clave presente con null) = ilimitados.
-        $reintentos = self::REINTENTOS_POR_DEFECTO;
+        // Intentos: los que ponga el creador (el total, contando el primero);
+        // sin cantidad, ilimitados hasta aprobar (decisión de Cristian,
+        // 10/12/2026). Se guarda como reintentos = intentos - 1 (NULL =
+        // ilimitados). Se acepta también reintentos, la forma anterior.
+        $reintentos = null;
 
-        if (array_key_exists('reintentos', $body)) {
+        if (array_key_exists('intentos', $body)) {
+            $n = $body['intentos'];
+
+            if ($n === null || $n === '' || $n === 'ilimitados') {
+                $reintentos = null;
+            } elseif (is_numeric($n) && (int) $n == $n && (int) $n >= 1 && (int) $n <= self::INTENTOS_MAXIMOS) {
+                $reintentos = (int) $n - 1;
+            } else {
+                return [null, 'La cantidad de intentos tiene que ser de 1 a ' . self::INTENTOS_MAXIMOS . ', o quedar vacía para que sean ilimitados.'];
+            }
+        } elseif (array_key_exists('reintentos', $body)) {
             $r = $body['reintentos'];
 
             if ($r === null || $r === '' || $r === 'ilimitados') {
                 $reintentos = null;
-            } elseif (is_numeric($r) && (int) $r == $r && (int) $r >= 0 && (int) $r <= self::REINTENTOS_MAXIMOS) {
+            } elseif (is_numeric($r) && (int) $r == $r && (int) $r >= 0 && (int) $r < self::INTENTOS_MAXIMOS) {
                 $reintentos = (int) $r;
             } else {
-                return [null, 'Los reintentos tienen que ser de 0 a ' . self::REINTENTOS_MAXIMOS . ', o ilimitados.'];
+                return [null, 'Los reintentos tienen que ser de 0 a ' . (self::INTENTOS_MAXIMOS - 1) . ', o ilimitados.'];
             }
         }
 
@@ -696,6 +709,8 @@ class Evaluaciones
             'titulo'            => $c['titulo'],
             'minimo_aprobacion' => $c['minimo_aprobacion'],
             'reintentos'        => $c['reintentos'],
+            // Intentos en total (null = ilimitados), como los configura el creador.
+            'intentos'          => $c['reintentos'] === null ? null : $c['reintentos'] + 1,
             'preguntas'         => array_map(function ($p) {
                 return [
                     'id'        => $p['id'],
@@ -719,6 +734,8 @@ class Evaluaciones
             'titulo'            => $c['titulo'],
             'minimo_aprobacion' => $c['minimo_aprobacion'],
             'reintentos'        => $c['reintentos'],
+            // Intentos en total (null = ilimitados), como los configura el creador.
+            'intentos'          => $c['reintentos'] === null ? null : $c['reintentos'] + 1,
             'preguntas'         => $c['preguntas'],
         ];
     }
