@@ -329,7 +329,11 @@ class EvaluacionesTest extends IntegracionTestCase
         $intento = $this->fila('SELECT * FROM course_quiz_attempts WHERE quiz_id = ?', [$placa]);
         $this->assertSame(1, (int) $intento['numero']);
         $this->assertSame(0, (int) $intento['puntaje']);
-        $this->assertSame([['pregunta_id' => $pregunta, 'respuesta' => 2, 'correcta' => false]], json_decode($intento['respuestas'], true));
+        // Con la foto de la pregunta tal como la vio el alumno.
+        $this->assertSame([[
+            'pregunta_id' => $pregunta, 'respuesta' => 2, 'correcta' => false, 'tipo' => 'opcion_multiple',
+            'enunciado' => '¿Qué nota es?', 'opciones' => ['Do', 'Re', 'Mi'], 'respuesta_correcta' => 1,
+        ]], json_decode($intento['respuestas'], true));
     }
 
     public function testNoSeAdelantaElVideoNiSeCompletaConUnaPlacaPendiente()
