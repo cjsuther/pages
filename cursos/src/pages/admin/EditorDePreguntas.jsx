@@ -9,8 +9,8 @@ export const REINTENTOS_POR_DEFECTO = 3;
 
 function preguntaNueva(tipo = 'opcion_multiple') {
   return tipo === 'verdadero_falso'
-    ? { tipo, enunciado: '', correcta: true, explicacion: '' }
-    : { tipo, enunciado: '', opciones: ['', ''], correcta: 0, explicacion: '' };
+    ? { tipo, enunciado: '', correcta: true, explicacion: '', mostrar_correcta: true }
+    : { tipo, enunciado: '', opciones: ['', ''], correcta: 0, explicacion: '', mostrar_correcta: true };
 }
 
 /** El formulario a partir de un cuestionario guardado (o uno nuevo). */
@@ -42,6 +42,7 @@ function formularioDe(cuestionario, esLeccionDeEvaluacion) {
       opciones: p.opciones ? [...p.opciones] : undefined,
       correcta: p.correcta,
       explicacion: p.explicacion || '',
+      mostrar_correcta: p.mostrar_correcta !== false,
     })),
   };
 }
@@ -71,6 +72,7 @@ export function cuerpoDelFormulario(f, esLeccionDeEvaluacion) {
       ...(p.tipo === 'opcion_multiple' ? { opciones: p.opciones } : {}),
       correcta: p.correcta,
       explicacion: p.explicacion,
+      mostrar_correcta: p.mostrar_correcta !== false,
     })),
   }, null];
 }
@@ -92,7 +94,12 @@ function EditorDeUnaPregunta({ pregunta, numero, alCambiar, alQuitar }) {
         <div className="sm:w-48">
           <label htmlFor={`${id}-tipo`} className={ETIQUETA}>Tipo</label>
           <select id={`${id}-tipo`} className={CAMPO} value={pregunta.tipo}
-            onChange={(e) => alCambiar({ ...preguntaNueva(e.target.value), enunciado: pregunta.enunciado, explicacion: pregunta.explicacion })}>
+            onChange={(e) => alCambiar({
+              ...preguntaNueva(e.target.value),
+              enunciado: pregunta.enunciado,
+              explicacion: pregunta.explicacion,
+              mostrar_correcta: pregunta.mostrar_correcta,
+            })}>
             <option value="opcion_multiple">Opción múltiple</option>
             <option value="verdadero_falso">Verdadero o falso</option>
           </select>
@@ -137,10 +144,19 @@ function EditorDeUnaPregunta({ pregunta, numero, alCambiar, alQuitar }) {
       )}
 
       <div>
-        <label htmlFor={`${id}-explicacion`} className={ETIQUETA}>Explicación (opcional, se muestra después de contestar)</label>
+        <label htmlFor={`${id}-explicacion`} className={ETIQUETA}>Explicación (opcional)</label>
         <textarea id={`${id}-explicacion`} className={CAMPO} value={pregunta.explicacion} maxLength={2000}
           onChange={(e) => cambiar({ explicacion: e.target.value })} />
       </div>
+
+      <label className="flex items-start gap-2 text-sm text-tinta">
+        <input type="checkbox" className="mt-1" checked={pregunta.mostrar_correcta !== false}
+          onChange={(e) => cambiar({ mostrar_correcta: e.target.checked })} />
+        <span>
+          Al terminar, mostrarle al alumno si acertó, cuál era la respuesta correcta y la explicación
+          <span className="block text-xs text-tinta-media">Si no, esta pregunta sólo cuenta para el puntaje.</span>
+        </span>
+      </label>
 
       {alQuitar && (
         <button type="button" className="text-sm font-semibold text-red-700 hover:underline" onClick={alQuitar}>

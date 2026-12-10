@@ -177,6 +177,13 @@ function Cuestionario({ cuestionario, alResultado, alSeguir, textoSeguir = 'Segu
         </form>
       )}
 
+      {resultado && !esEvaluacion && preguntas.length > 0 && !detallePorId[preguntas[0].id] && (
+        // La pregunta no muestra la correcta: sólo si acertó (es su puntaje).
+        <p role="status" className="font-semibold text-tinta">
+          {resultado.aprobado ? '¡Correcto!' : 'No es la respuesta correcta.'}
+        </p>
+      )}
+
       {resultado && esEvaluacion && (
         <div role="status" className={`rounded-2xl p-4 ${resultado.aprobado ? 'bg-verde-claro' : 'bg-papel-hueso'}`}>
           <p className="font-semibold text-tinta">

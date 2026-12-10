@@ -52,6 +52,7 @@ class EvaluacionesTest extends TestCase
         $this->assertSame(3, $datos['reintentos']);
         $this->assertSame([
             'tipo' => 'opcion_multiple', 'enunciado' => '¿Cuál?', 'opciones' => ['A', 'B', 'C'], 'correcta' => 2, 'explicacion' => 'Porque C',
+            'mostrar_correcta' => true,
         ], $datos['preguntas'][0]);
     }
 
@@ -156,9 +157,9 @@ class EvaluacionesTest extends TestCase
         return [
             'tipo' => $tipo, 'minimo_aprobacion' => $minimo, 'reintentos' => 3,
             'preguntas' => [
-                ['id' => 11, 'tipo' => 'opcion_multiple', 'enunciado' => 'Uno', 'opciones' => ['A', 'B'], 'correcta' => 0, 'explicacion' => 'Por A'],
-                ['id' => 12, 'tipo' => 'verdadero_falso', 'enunciado' => 'Dos', 'opciones' => null, 'correcta' => true, 'explicacion' => null],
-                ['id' => 13, 'tipo' => 'verdadero_falso', 'enunciado' => 'Tres', 'opciones' => null, 'correcta' => false, 'explicacion' => null],
+                ['id' => 11, 'tipo' => 'opcion_multiple', 'enunciado' => 'Uno', 'opciones' => ['A', 'B'], 'correcta' => 0, 'explicacion' => 'Por A', 'mostrar_correcta' => true],
+                ['id' => 12, 'tipo' => 'verdadero_falso', 'enunciado' => 'Dos', 'opciones' => null, 'correcta' => true, 'explicacion' => null, 'mostrar_correcta' => false],
+                ['id' => 13, 'tipo' => 'verdadero_falso', 'enunciado' => 'Tres', 'opciones' => null, 'correcta' => false, 'explicacion' => null, 'mostrar_correcta' => true],
             ],
         ];
     }
@@ -268,22 +269,37 @@ class EvaluacionesTest extends TestCase
         $this->assertStringNotContainsString('Por A', json_encode($visto));
     }
 
-    public function testLaDevolucionMuestraLasCorrectasSoloAlAprobarOEnUnaPregunta()
+    public function testLaDevolucionMuestraElDetalleSoloDeLasPreguntasMarcadas()
     {
         $c = $this->cuestionario();
         list($mal) = Evaluaciones::corregir($c, ['11' => 1, '12' => true, '13' => true]);
         list($bien) = Evaluaciones::corregir($c, ['11' => 0, '12' => true, '13' => false]);
 
-        $this->assertNull(Evaluaciones::devolucion($c, $mal)['detalle']);
-        $this->assertSame(70, Evaluaciones::devolucion($c, $mal)['minimo']);
-        $this->assertSame(['pregunta_id' => 11, 'correcta' => true, 'respuesta_correcta' => 0, 'explicacion' => 'Por A'],
-            Evaluaciones::devolucion($c, $bien)['detalle'][0]);
+        // Apruebe o no, la 12 no muestra nada: sólo cuenta para el puntaje.
+        $devolucion = Evaluaciones::devolucion($c, $mal);
+        $this->assertSame(70, $devolucion['minimo']);
+        $this->assertSame([
+            ['pregunta_id' => 11, 'correcta' => false, 'respuesta_correcta' => 0, 'explicacion' => 'Por A'],
+            ['pregunta_id' => 13, 'correcta' => false, 'respuesta_correcta' => false, 'explicacion' => null],
+        ], $devolucion['detalle']);
+        $this->assertSame([11, 13], array_column(Evaluaciones::devolucion($c, $bien)['detalle'], 'pregunta_id'));
 
-        $pregunta = ['tipo' => 'pregunta', 'minimo_aprobacion' => 70, 'preguntas' => [$c['preguntas'][0]]];
-        list($r) = Evaluaciones::corregir($pregunta, ['11' => 1]);
+        $pregunta = ['tipo' => 'pregunta', 'minimo_aprobacion' => 70, 'preguntas' => [$c['preguntas'][1]]];
+        list($r) = Evaluaciones::corregir($pregunta, ['12' => false]);
         $devolucion = Evaluaciones::devolucion($pregunta, $r);
         $this->assertNull($devolucion['minimo']);
-        $this->assertSame(0, $devolucion['detalle'][0]['respuesta_correcta']);
+        $this->assertSame([], $devolucion['detalle']);
+        $this->assertSame(0, $devolucion['puntaje']);
+    }
+
+    public function testMostrarLaCorrectaEsPorPreguntaYPorDefectoSi()
+    {
+        list($datos) = Evaluaciones::datosDelCuestionario(['tipo' => 'evaluacion', 'preguntas' => [
+            $this->vf(), ['mostrar_correcta' => false] + $this->vf(), ['mostrar_correcta' => '0'] + $this->mc(),
+        ]], self::VIDEO);
+
+        $this->assertSame([true, false, false], array_column($datos['preguntas'], 'mostrar_correcta'));
+        $this->assertStringContainsString('respuesta correcta', $this->error(['preguntas' => [['mostrar_correcta' => 'tal vez'] + $this->vf()]]));
     }
 
     // ============================================================== base

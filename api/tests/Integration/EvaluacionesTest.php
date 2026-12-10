@@ -137,7 +137,8 @@ class EvaluacionesTest extends IntegracionTestCase
             'preguntas' => [
                 $this->opcionMultiple('Uno', 0, 'Porque sí'),
                 ['tipo' => 'verdadero_falso', 'enunciado' => 'Dos', 'correcta' => true],
-                ['tipo' => 'verdadero_falso', 'enunciado' => 'Tres', 'correcta' => false],
+                // Ésta no muestra la correcta: sólo cuenta para el puntaje.
+                ['tipo' => 'verdadero_falso', 'enunciado' => 'Tres', 'correcta' => false, 'mostrar_correcta' => false],
             ],
         ]);
 
@@ -210,6 +211,9 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->assertSame(1, $lista[0]['preguntas'][0]['correcta']);
         $this->assertSame('Es Re: segundo traste.', $lista[0]['preguntas'][0]['explicacion']);
         $this->assertTrue($lista[1]['preguntas'][0]['correcta']);
+
+        $parcialEnElEditor = EvaluacionesHandler::cuestionarios($this->db, $this->get(['leccion_id' => $this->curso['evaluacion']], $this->duena()));
+        $this->assertSame([true, true, false], array_column($parcialEnElEditor->body['cuestionarios'][0]['preguntas'], 'mostrar_correcta'));
 
         $eval = $this->fila('SELECT * FROM course_quizzes WHERE id = ?', [$parcial]);
         $this->assertSame('evaluacion', $eval['tipo']);
@@ -377,11 +381,14 @@ class EvaluacionesTest extends IntegracionTestCase
         // La lección de evaluación no se completa a mano.
         $this->assertFalse($this->progreso($this->alumnoId, $this->curso['evaluacion'], 0, true)->body['completada']);
 
-        // 1 de 3 (33 %): no aprueba y no ve las respuestas.
+        // 1 de 3 (33 %): no aprueba; ve el detalle sólo de las preguntas que lo muestran.
         $r = $this->rendirParcial($this->alumnoId, $parcial, 1);
         $this->assertStatus(200, $r);
         $this->assertSame([1, 3, 33, false, 70], [$r->body['correctas'], $r->body['total'], $r->body['puntaje'], $r->body['aprobado'], $r->body['minimo']]);
-        $this->assertNull($r->body['detalle'], 'sin aprobar no se muestran las correctas');
+        list($a, $b, $c) = $this->preguntasDe($parcial);
+        $this->assertSame([$a, $b], array_column($r->body['detalle'], 'pregunta_id'));
+        $this->assertSame([true, false], array_column($r->body['detalle'], 'correcta'));
+        $this->assertStringNotContainsString('"pregunta_id":' . $c, json_encode($r->body));
         $this->assertSame(1, $r->body['estado']['restantes']);
 
         // 2 de 3 (66 %): tampoco; se queda sin intentos (1 + 1 reintento).
@@ -417,7 +424,7 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->assertStatus(200, $r);
         $this->assertTrue($r->body['aprobado']);
         $this->assertSame(100, $r->body['puntaje']);
-        $this->assertSame([0, true, false], array_column($r->body['detalle'], 'respuesta_correcta'));
+        $this->assertSame([0, true], array_column($r->body['detalle'], 'respuesta_correcta'));
         $this->assertSame('Porque sí', $r->body['detalle'][0]['explicacion']);
         $this->assertTrue($r->body['leccion_completada']);
 

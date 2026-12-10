@@ -451,6 +451,7 @@ Tablas (fase 2, no van en `migration_cursos.sql` del MVP): `course_questions (id
 > - La placa aparece **encima** del reproductor y es obligatoria **también en YouTube** (el alumno no la puede saltear adelantando). Es lo que pidió Cristian; choca con la propuesta de §9 sobre los términos de YouTube (no tapar el reproductor ni condicionar la reproducción). Queda como riesgo a revisar.
 > - Se detecta con la posición que ya informan los adaptadores (consulta cada 500 ms en YouTube, `timeupdate` en Vimeo): no se usa `addCuePoint`.
 > - Además de las preguntas sueltas hay **evaluaciones** (varias preguntas, % mínimo, reintentos o ilimitados, por defecto 70 % y 3 reintentos), como placa obligatoria dentro de un video o como **lección de tipo `evaluacion`**. Sin aprobarla no se abre lo que sigue ni se completa la lección (lo controla la API). Al agotar los intentos el creador lo ve en la lista de alumnos y le habilita más.
+> - **Mostrar la respuesta correcta es una opción de cada pregunta** (decisión de Cristian, 10/12/2026; por defecto, sí): al terminar un intento el alumno ve si acertó, la correcta y la explicación sólo de las preguntas que la tienen activada; el resto sólo cuenta para el puntaje.
 > - Tablas: `course_quizzes` (el cuestionario: placa o evaluación), `course_questions`, `course_quiz_attempts` (cada intento con sus respuestas y puntaje) y `course_quiz_extra_attempts`. El tipo de pregunta es `VARCHAR`: sumar uno no pide migración.
 
 **Preguntas generadas con IA sobre la transcripción (opcional).**

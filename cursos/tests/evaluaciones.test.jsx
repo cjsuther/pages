@@ -326,7 +326,9 @@ describe('placas sobre el video', () => {
           vuelta += 1;
 
           return vuelta === 1
-            ? { body: { correctas: 1, total: 2, puntaje: 50, aprobado: false, minimo: 70, detalle: null, guardado: true,
+            ? { body: { correctas: 1, total: 2, puntaje: 50, aprobado: false, minimo: 70, guardado: true,
+              // Sólo la 601 muestra la correcta; la 602 cuenta para el puntaje.
+              detalle: [{ pregunta_id: 601, correcta: false, respuesta_correcta: true, explicacion: 'Son seis.' }],
               leccion_completada: false, estado: { ...final.estado, intentos: 1, restantes: 1, mejor_puntaje: 50 } } }
             : { body: { correctas: 2, total: 2, puntaje: 100, aprobado: true, minimo: 70, guardado: true, leccion_completada: true,
               detalle: [
@@ -354,7 +356,9 @@ describe('placas sobre el video', () => {
       fireEvent.click(within(dialogo).getByRole('button', { name: 'Entregar' }));
 
       expect(await within(dialogo).findByText(/Esta vez no alcanzó/)).toHaveTextContent('Acertaste 1 de 2 (50%).');
-      expect(within(dialogo).queryByText(/respuesta correcta es/)).not.toBeInTheDocument();
+      expect(within(dialogo).getByText('No. La respuesta correcta es: Verdadero')).toBeInTheDocument();
+      expect(within(dialogo).getByText('Son seis.')).toBeInTheDocument();
+      expect(within(dialogo).getAllByText(/respuesta correcta es/)).toHaveLength(1);
       expect(within(dialogo).queryByRole('button', { name: 'Seguir viendo' })).not.toBeInTheDocument();
 
       fireEvent.click(within(dialogo).getByRole('button', { name: 'Intentar de nuevo' }));
@@ -433,6 +437,29 @@ describe('placas sobre el video', () => {
     expect(await screen.findByText('Completada', { selector: 'p' })).toBeInTheDocument();
     expect(progresos()).toHaveLength(antes + 1);
     expect(cuerpoDe(progresos()[antes]).completada).toBe(true);
+  });
+
+  it('una pregunta que no muestra la correcta sólo dice si acertó', async () => {
+    conSesion();
+    const players = simularYouTube({ duracion: 600 });
+    apiDelAlumno({
+      responder: { body: { correctas: 0, total: 1, puntaje: 0, aprobado: false, guardado: true, leccion_completada: false, detalle: [],
+        estado: { ...SIN_HACER, intentos: 1, resuelto: true } } },
+    });
+
+    abrir('/c/guitarra/leccion/21');
+    await waitFor(() => expect(players).toHaveLength(1));
+    players[0].tiempo = 30;
+    act(() => players[0].eventos.onStateChange({ data: 1 }));
+
+    const dialogo = await screen.findByRole('dialog');
+    fireEvent.click(within(dialogo).getByLabelText('Do'));
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Responder' }));
+
+    expect(await within(dialogo).findByText('No es la respuesta correcta.')).toBeInTheDocument();
+    expect(within(dialogo).queryByText(/La respuesta correcta es/)).not.toBeInTheDocument();
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'Seguir viendo' }));
+    act(() => players[0].eventos.onStateChange({ data: 0 }));
   });
 
   it('el creador prueba sus preguntas sin guardar y sigue', async () => {
@@ -700,7 +727,7 @@ describe('el editor de placas', () => {
     await waitFor(() => expect(pedidos.some((p) => p.clave === 'POST cursos/admin/cuestionarios.php')).toBe(true));
     expect(cuerpoDe(pedidos.find((p) => p.clave === 'POST cursos/admin/cuestionarios.php'))).toEqual({
       leccion_id: 21, tipo: 'pregunta', segundo: 80, titulo: '',
-      preguntas: [{ tipo: 'opcion_multiple', enunciado: '¿Qué nota es?', opciones: ['Do', 'Re'], correcta: 1, explicacion: 'Porque sí' }],
+      preguntas: [{ tipo: 'opcion_multiple', enunciado: '¿Qué nota es?', opciones: ['Do', 'Re'], correcta: 1, explicacion: 'Porque sí', mostrar_correcta: true }],
     });
     expect(await within(seccion).findByText('1:20')).toBeInTheDocument();
     expect(within(seccion).queryByRole('form')).not.toBeInTheDocument();
@@ -730,7 +757,10 @@ describe('el editor de placas', () => {
     fireEvent.change(within(form).getByLabelText('Opción 2 de la pregunta 1'), { target: { value: 'B' } });
     fireEvent.click(within(form).getByRole('button', { name: 'Agregar pregunta' }));
     const segunda = within(form).getAllByRole('group').find((g) => g.textContent.startsWith('Pregunta 2'));
+    // Esta pregunta sólo cuenta para el puntaje: no muestra la correcta. Cambiar el tipo no pierde la opción.
+    fireEvent.click(within(segunda).getByLabelText(/mostrarle al alumno si acertó/));
     fireEvent.change(within(segunda).getByLabelText('Tipo'), { target: { value: 'verdadero_falso' } });
+    expect(within(segunda).getByLabelText(/mostrarle al alumno si acertó/)).not.toBeChecked();
     fireEvent.change(within(segunda).getByLabelText('Pregunta'), { target: { value: 'Dos' } });
     fireEvent.click(within(segunda).getByLabelText('Falso es la correcta'));
     fireEvent.click(within(form).getByRole('button', { name: 'Agregar pregunta' }));
@@ -742,8 +772,8 @@ describe('el editor de placas', () => {
     expect(cuerpoDe(pedidos.find((p) => p.clave === 'POST cursos/admin/cuestionarios.php'))).toEqual({
       leccion_id: 21, tipo: 'evaluacion', segundo: null, titulo: 'Control', minimo_aprobacion: '80', reintentos: null,
       preguntas: [
-        { tipo: 'opcion_multiple', enunciado: 'Uno', opciones: ['A', 'B'], correcta: 0, explicacion: '' },
-        { tipo: 'verdadero_falso', enunciado: 'Dos', correcta: false, explicacion: '' },
+        { tipo: 'opcion_multiple', enunciado: 'Uno', opciones: ['A', 'B'], correcta: 0, explicacion: '', mostrar_correcta: true },
+        { tipo: 'verdadero_falso', enunciado: 'Dos', correcta: false, explicacion: '', mostrar_correcta: false },
       ],
     });
   });
@@ -833,7 +863,7 @@ describe('el editor de placas', () => {
     };
 
     expect(cuerpoDelFormulario(base, false)[0]).toEqual({
-      tipo: 'pregunta', segundo: 45, titulo: '', preguntas: [{ tipo: 'verdadero_falso', enunciado: 'x', correcta: true, explicacion: '' }],
+      tipo: 'pregunta', segundo: 45, titulo: '', preguntas: [{ tipo: 'verdadero_falso', enunciado: 'x', correcta: true, explicacion: '', mostrar_correcta: true }],
     });
     expect(cuerpoDelFormulario({ ...base, momento: 'x' }, true)[0]).toMatchObject({ tipo: 'evaluacion', segundo: null, reintentos: '3' });
     expect(cuerpoDelFormulario({ ...base, momento: 'x' }, false)[0]).toBeNull();

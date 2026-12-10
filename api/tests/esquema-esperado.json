@@ -131,7 +131,8 @@
         "enunciado": "migration_cursos_evaluaciones.sql",
         "opciones": "migration_cursos_evaluaciones.sql",
         "correcta": "migration_cursos_evaluaciones.sql",
-        "explicacion": "migration_cursos_evaluaciones.sql"
+        "explicacion": "migration_cursos_evaluaciones.sql",
+        "mostrar_correcta": "migration_cursos_evaluaciones.sql"
     },
     "course_quiz_attempts": {
         "id": "migration_cursos_evaluaciones.sql",

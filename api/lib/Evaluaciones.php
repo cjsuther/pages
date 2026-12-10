@@ -19,7 +19,8 @@
  *
  * Todo se corrige acá, en el servidor: la respuesta correcta y la
  * explicación no salen hacia el alumno antes de que conteste
- * (Evaluaciones::paraElAlumno las saca).
+ * (Evaluaciones::paraElAlumno las saca), y después sólo las de las preguntas
+ * que el creador marcó para mostrar (Evaluaciones::devolucion).
  */
 class Evaluaciones
 {
@@ -163,7 +164,8 @@ class Evaluaciones
 
     /**
      * Una pregunta: tipo, enunciado, opciones (las de opción múltiple),
-     * correcta (el índice de la opción, o true/false) y explicación opcional.
+     * correcta (el índice de la opción, o true/false), explicación opcional y
+     * mostrar_correcta (si el alumno ve el detalle al terminar; por defecto, sí).
      *
      * @return array [pregunta, error]
      */
@@ -225,12 +227,25 @@ class Evaluaciones
             }
         }
 
+        // Si al terminar el intento el alumno ve si acertó, cuál era la
+        // correcta y la explicación. Sin el dato, sí.
+        $mostrar = true;
+
+        if (array_key_exists('mostrar_correcta', $p)) {
+            $mostrar = self::booleano($p['mostrar_correcta']);
+
+            if ($mostrar === null) {
+                return [null, 'indicá si se muestra la respuesta correcta.'];
+            }
+        }
+
         return [[
-            'tipo'        => $tipo,
-            'enunciado'   => $enunciado,
-            'opciones'    => $opciones,
-            'correcta'    => $correcta,
-            'explicacion' => $explicacion === '' ? null : $explicacion,
+            'tipo'             => $tipo,
+            'enunciado'        => $enunciado,
+            'opciones'         => $opciones,
+            'correcta'         => $correcta,
+            'explicacion'      => $explicacion === '' ? null : $explicacion,
+            'mostrar_correcta' => $mostrar,
         ], null];
     }
 
@@ -630,6 +645,7 @@ class Evaluaciones
                 'opciones'    => is_array($opciones) ? $opciones : null,
                 'correcta'    => $correcta,
                 'explicacion' => $p['explicacion'],
+                'mostrar_correcta' => (int) $p['mostrar_correcta'] === 1,
             ];
         }
 
@@ -708,18 +724,35 @@ class Evaluaciones
     }
 
     /**
-     * La corrección que se le muestra al alumno. Con una placa de pregunta,
-     * o una evaluación aprobada, cada pregunta con la respuesta correcta y la
-     * explicación. Con una evaluación no aprobada, sólo cuántas acertó: si
-     * no, reintentar sería copiar las respuestas.
+     * La corrección que se le muestra al alumno: el puntaje, y el detalle
+     * (si acertó, la respuesta correcta y la explicación) sólo de las
+     * preguntas que el creador marcó con "mostrar la respuesta correcta". El
+     * resto sólo cuenta para el puntaje (decisión de Cristian, 10/12/2026: la
+     * opción es por pregunta, no por curso ni por evaluación).
      */
     public static function devolucion(array $c, array $resultado)
     {
-        $mostrar = $c['tipo'] === 'pregunta' || $resultado['aprobado'];
         $porId = [];
 
         foreach ($c['preguntas'] as $p) {
             $porId[$p['id']] = $p;
+        }
+
+        $detalle = [];
+
+        foreach ($resultado['respuestas'] as $r) {
+            $p = $porId[$r['pregunta_id']];
+
+            if (empty($p['mostrar_correcta'])) {
+                continue;
+            }
+
+            $detalle[] = [
+                'pregunta_id'        => $r['pregunta_id'],
+                'correcta'           => $r['correcta'],
+                'respuesta_correcta' => $p['correcta'],
+                'explicacion'        => $p['explicacion'],
+            ];
         }
 
         return [
@@ -728,16 +761,7 @@ class Evaluaciones
             'puntaje'   => $resultado['puntaje'],
             'aprobado'  => $resultado['aprobado'],
             'minimo'    => $c['tipo'] === 'evaluacion' ? $c['minimo_aprobacion'] : null,
-            'detalle'   => $mostrar ? array_map(function ($r) use ($porId) {
-                $p = $porId[$r['pregunta_id']];
-
-                return [
-                    'pregunta_id'        => $r['pregunta_id'],
-                    'correcta'           => $r['correcta'],
-                    'respuesta_correcta' => $p['correcta'],
-                    'explicacion'        => $p['explicacion'],
-                ];
-            }, $resultado['respuestas']) : null,
+            'detalle'   => $detalle,
         ];
     }
 
@@ -797,8 +821,8 @@ class Evaluaciones
     private static function guardarPreguntas($db, $quizId, array $preguntas)
     {
         $stmt = $db->prepare('
-            INSERT INTO course_questions (quiz_id, orden, tipo, enunciado, opciones, correcta, explicacion)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO course_questions (quiz_id, orden, tipo, enunciado, opciones, correcta, explicacion, mostrar_correcta)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         ');
 
         foreach ($preguntas as $i => $p) {
@@ -807,6 +831,7 @@ class Evaluaciones
                 $p['opciones'] === null ? null : json_encode($p['opciones'], JSON_UNESCAPED_UNICODE),
                 json_encode($p['correcta']),
                 $p['explicacion'],
+                $p['mostrar_correcta'] ? 1 : 0,
             ]);
         }
     }
