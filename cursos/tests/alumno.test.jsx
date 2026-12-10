@@ -56,6 +56,8 @@ function leccion(cambios = {}) {
   return {
     id: 22, titulo: 'Rasgueo', tipo: 'video', orden: 1, vista_previa: true, duracion_seg: 300,
     contenido: 'Mirá la mano derecha.', segundos_vistos: 120, completada: false, materiales: [], curso_slug: 'guitarra',
+    // Los tests saltan por el video para ir rápido; los de adelantar lo apagan.
+    permitir_adelantar: true,
     video: { proveedor: 'youtube', id: 'dQw4w9WgXcQ', hash: null, estado: 'ok' },
     ...cambios,
   };
@@ -258,7 +260,7 @@ describe('la lección', () => {
     act(() => players[0].eventos.onStateChange({ data: 0 }));
   });
 
-  it('al 90 % la marca completada en la lección y en el temario', async () => {
+  it('al 95 % la marca completada en la lección y en el temario', async () => {
     conSesion();
     const players = simularYouTube({ duracion: 300 });
     const pedidos = apiDeLeccion();
@@ -266,13 +268,13 @@ describe('la lección', () => {
     abrir('/c/guitarra/leccion/22');
 
     await waitFor(() => expect(players).toHaveLength(1));
-    players[0].tiempo = 270;
+    players[0].tiempo = 285;
     act(() => players[0].eventos.onStateChange({ data: 1 }));
 
     expect(await screen.findByText('Completada')).toBeInTheDocument();
     expect(screen.getAllByLabelText('Completada')).toHaveLength(2);
     const progreso = pedidos.find((p) => p.clave === 'POST cursos/progreso.php');
-    expect(cuerpoDe(progreso)).toEqual({ leccion_id: 22, segundos: 270, completada: true });
+    expect(cuerpoDe(progreso)).toEqual({ leccion_id: 22, segundos: 285, completada: true });
     act(() => players[0].eventos.onStateChange({ data: 2 }));
   });
 
@@ -284,9 +286,88 @@ describe('la lección', () => {
     abrir('/c/guitarra/leccion/22');
 
     await waitFor(() => expect(players).toHaveLength(1));
-    act(() => players[0].eventos.timeupdate({ seconds: 280, duration: 300 }));
+    act(() => players[0].eventos.timeupdate({ seconds: 290, duration: 300 }));
 
     await waitFor(() => expect(pedidos.some((p) => p.clave === 'POST cursos/progreso.php')).toBe(true));
+  });
+
+  it('sin permiso del curso no deja adelantar el video (YouTube): vuelve a lo visto, deja volver atrás y avisa', async () => {
+    conSesion();
+    const players = simularYouTube({ duracion: 300 });
+    const pedidos = apiDeLeccion({}, { permitir_adelantar: false, segundos_vistos: 120 });
+
+    abrir('/c/guitarra/leccion/22');
+
+    const iframe = await screen.findByTitle('Video: Rasgueo');
+    expect(new URL(iframe.src).searchParams.get('disablekb')).toBe('1');
+    await waitFor(() => expect(players).toHaveLength(1));
+    const p = players[0];
+
+    // Reproduce desde donde quedó.
+    p.tiempo = 120.5;
+    act(() => p.eventos.onStateChange({ data: 1 }));
+    expect(p.seekTo).not.toHaveBeenCalled();
+
+    // Arrastra la barra hasta casi el final: YouTube pasa por "cargando" y vuelve.
+    p.tiempo = 290;
+    act(() => p.eventos.onStateChange({ data: 3 }));
+    expect(p.seekTo).toHaveBeenLastCalledWith(120.5, true);
+    expect(await screen.findByText(/no se puede adelantar el video/)).toBeInTheDocument();
+
+    // El fin, llegado así, no completa la lección: vuelve y sigue.
+    p.tiempo = 300;
+    act(() => p.eventos.onStateChange({ data: 0 }));
+    expect(p.seekTo).toHaveBeenLastCalledWith(120.5, true);
+    expect(p.playVideo).toHaveBeenCalled();
+
+    // Volver atrás sí se puede.
+    p.seekTo.mockClear();
+    p.tiempo = 30;
+    act(() => p.eventos.onStateChange({ data: 3 }));
+    act(() => p.eventos.onStateChange({ data: 1 }));
+    expect(p.seekTo).not.toHaveBeenCalled();
+
+    // Lo que se guarda es lo visto de verdad, no el salto.
+    act(() => p.eventos.onStateChange({ data: 2 }));
+    await esperar();
+    const enviados = pedidos.filter((x) => x.clave === 'POST cursos/progreso.php').map(cuerpoDe);
+    expect(enviados.every((b) => b.segundos <= 121 && b.completada === false)).toBe(true);
+    expect(screen.queryByText('Completada')).not.toBeInTheDocument();
+  });
+
+  it('sin permiso, Vimeo: un salto adelante (seeked) vuelve a lo visto', async () => {
+    conSesion();
+    const players = simularVimeo({ duracion: 300 });
+    apiDeLeccion({}, { permitir_adelantar: false, segundos_vistos: 0, video: { proveedor: 'vimeo', id: '123456', hash: 'abc', estado: 'ok' } });
+
+    abrir('/c/guitarra/leccion/22');
+
+    const iframe = await screen.findByTitle('Video: Rasgueo');
+    expect(new URL(iframe.src).searchParams.get('keyboard')).toBe('0');
+    await waitFor(() => expect(players).toHaveLength(1));
+    const p = players[0];
+
+    act(() => p.eventos.timeupdate({ seconds: 1, duration: 300 }));
+    act(() => p.eventos.seeked({ seconds: 250, duration: 300 }));
+    expect(p.setCurrentTime).toHaveBeenLastCalledWith(1);
+
+    act(() => p.eventos.seeked({ seconds: 0.5, duration: 300 }));
+    expect(p.setCurrentTime).toHaveBeenCalledTimes(1);
+  });
+
+  it('una lección ya completada se puede adelantar', async () => {
+    conSesion();
+    const players = simularYouTube({ duracion: 300 });
+    apiDeLeccion({}, { permitir_adelantar: false, completada: true, segundos_vistos: 300 });
+
+    abrir('/c/guitarra/leccion/22');
+
+    await waitFor(() => expect(players).toHaveLength(1));
+    players[0].tiempo = 200;
+    act(() => players[0].eventos.onStateChange({ data: 3 }));
+    act(() => players[0].eventos.onStateChange({ data: 1 }));
+    expect(players[0].seekTo).not.toHaveBeenCalled();
+    act(() => players[0].eventos.onStateChange({ data: 2 }));
   });
 
   it('si el video no carga, lo dice y avisa una sola vez a video-roto', async () => {

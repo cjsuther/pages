@@ -304,6 +304,19 @@ describe('/admin/cursos/:id', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Guitarra para todos' })).toBeInTheDocument();
     const cuerpo = cuerpoDe(ultimo(pedidos, 'PUT cursos/admin/cursos.php'));
     expect(cuerpo).toMatchObject({ titulo: 'Guitarra para todos', acceso_dias: '365', cargos_al_comprador: true, precio: '10000' });
+    expect(cuerpo.permitir_adelantar).toBe(false);
+  });
+
+  it('por defecto los alumnos no adelantan los videos; se puede permitir', async () => {
+    const pedidos = editor({ 'PUT cursos/admin/cursos.php': { body: cursoDePrueba({ curso: { permitir_adelantar: true } }) } });
+
+    const casilla = await screen.findByLabelText('Dejar que los alumnos adelanten los videos');
+    expect(casilla).not.toBeChecked();
+    fireEvent.click(casilla);
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar datos' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Guardado.');
+    expect(cuerpoDe(ultimo(pedidos, 'PUT cursos/admin/cursos.php')).permitir_adelantar).toBe(true);
   });
 
   it('un error al guardar los datos se muestra', async () => {

@@ -181,6 +181,7 @@
         "estado": "migration_cursos.sql",
         "acceso_dias": "migration_cursos.sql",
         "cargos_al_comprador": "migration_cursos.sql",
+        "permitir_adelantar": "migration_cursos_adelantar.sql",
         "certificado": "migration_cursos.sql",
         "creado_en": "migration_cursos.sql",
         "actualizado_en": "migration_cursos.sql",

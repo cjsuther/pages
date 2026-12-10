@@ -14,7 +14,7 @@ class ProgresoDeCursos
     const SEGUNDOS_MAXIMOS = 86400;
 
     /** Un video cuenta como visto al llegar a esta parte de su duración (docs/ANALISIS-CURSOS.md §6.3). */
-    const PARTE_PARA_COMPLETAR = 0.9;
+    const PARTE_PARA_COMPLETAR = 0.95;
 
     /** Si una posición ya alcanza para dar el video por visto. Sin duración conocida, no. */
     public static function llegoAlFinal($segundos, $duracion)

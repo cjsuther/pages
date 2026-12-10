@@ -584,7 +584,7 @@ class CursosTest extends IntegracionTestCase
         $this->assertNull(CursosHandler::curso($this->db, $this->enCursos($token, 'GET', ['slug' => $curso['slug']]))->body['compra']);
     }
 
-    public function testElVideoQuedaCompletoAlNoventaPorCiento()
+    public function testElVideoQuedaCompletoAlNoventaYCincoPorCiento()
     {
         $curso = $this->cursoPublicado();
         $this->compraAcreditada($curso);
@@ -596,15 +596,36 @@ class CursosTest extends IntegracionTestCase
             ]));
         };
 
-        $this->assertFalse($marcar(530)->body['completada']);
-        $r = $marcar(540);
+        $this->assertFalse($marcar(540)->body['completada'], 'al 90 % todavía no');
+        $this->assertFalse($marcar(569)->body['completada']);
+        $r = $marcar(570);
         $this->assertTrue($r->body['completada']);
         $this->assertSame(1, $r->body['avance']['completadas']);
 
         // Al volver, reanuda donde quedó.
         $leccion = CursosHandler::leccion($this->db, $this->enCursos($token, 'GET', ['id' => $curso['leccion']]));
-        $this->assertSame(540, $leccion->body['leccion']['segundos_vistos']);
+        $this->assertSame(570, $leccion->body['leccion']['segundos_vistos']);
         $this->assertTrue($leccion->body['leccion']['completada']);
+    }
+
+    public function testPorDefectoNoSeAdelantaElVideoYElCreadorLoPuedePermitir()
+    {
+        $curso = $this->cursoPublicado();
+        $this->compraAcreditada($curso);
+        $token = $this->tokenDeCursos($this->alumnoId, 'alumno@test.local');
+        $verLeccion = function () use ($token, $curso) {
+            return CursosHandler::leccion($this->db, $this->enCursos($token, 'GET', ['id' => $curso['leccion']]))->body['leccion'];
+        };
+
+        $this->assertFalse($verLeccion()['permitir_adelantar'], 'por defecto, no se adelanta');
+
+        $editar = CursosAdminHandler::cursos($this->db, $this->put(['permitir_adelantar' => true], $this->duena(), ['id' => $curso['id']]));
+        $this->assertStatus(200, $editar);
+        $this->assertTrue($editar->body['curso']['permitir_adelantar']);
+        $this->assertTrue($verLeccion()['permitir_adelantar']);
+
+        CursosAdminHandler::cursos($this->db, $this->put(['titulo' => 'Otro título'], $this->duena(), ['id' => $curso['id']]));
+        $this->assertTrue($verLeccion()['permitir_adelantar'], 'editar otra cosa no la cambia');
     }
 
     public function testLaSesionDeRezonarNoEntraALaApiDeCursos()

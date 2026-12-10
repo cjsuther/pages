@@ -45,8 +45,12 @@ export function videoValido(video) {
  *
  * `inicio` (segundos) arranca el video ahí: es como se reanuda una lección
  * sin tener que hacer saltar al reproductor después de cargar.
+ *
+ * `sinAdelantar`: apaga los atajos de teclado del reproductor (las flechas
+ * adelantan de a 5 s). La barra de avance no se puede sacar sin sacar todos
+ * los controles; los saltos los vuelve atrás adelanto.js.
  */
-export function urlDeEmbed(video, origen = window.location.origin, inicio = 0) {
+export function urlDeEmbed(video, origen = window.location.origin, inicio = 0, { sinAdelantar = false } = {}) {
   if (!videoValido(video)) {
     return null;
   }
@@ -55,7 +59,12 @@ export function urlDeEmbed(video, origen = window.location.origin, inicio = 0) {
 
   if (video.proveedor === 'youtube') {
     // Modo de privacidad mejorada; enablejsapi para la IFrame API.
-    const params = new URLSearchParams({ enablejsapi: '1', rel: '0', origin: origen });
+    // playsinline: en el iPhone se ve dentro de la página, no en el reproductor del sistema.
+    const params = new URLSearchParams({ enablejsapi: '1', rel: '0', playsinline: '1', origin: origen });
+
+    if (sinAdelantar) {
+      params.set('disablekb', '1');
+    }
 
     if (desde > 0) {
       params.set('start', String(desde));
@@ -71,6 +80,10 @@ export function urlDeEmbed(video, origen = window.location.origin, inicio = 0) {
   }
 
   params.set('dnt', '1');
+
+  if (sinAdelantar) {
+    params.set('keyboard', '0');
+  }
 
   return `https://player.vimeo.com/video/${video.id}?${params.toString()}${desde > 0 ? `#t=${desde}s` : ''}`;
 }

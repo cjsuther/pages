@@ -180,10 +180,11 @@ describe('seguimiento del progreso', () => {
     return { s, envios, pasar: (ms) => { reloj += ms; } };
   }
 
-  it('completa al 90 %', () => {
-    expect(llegoAlFinal(539, 600)).toBe(false);
-    expect(llegoAlFinal(540, 600)).toBe(true);
-    expect(llegoAlFinal(540, null)).toBe(false);
+  it('completa al 95 %', () => {
+    expect(llegoAlFinal(540, 600)).toBe(false);
+    expect(llegoAlFinal(569, 600)).toBe(false);
+    expect(llegoAlFinal(570, 600)).toBe(true);
+    expect(llegoAlFinal(570, null)).toBe(false);
   });
 
   it('manda cada 15 s la posición máxima, no cada vez que el reproductor habla', async () => {
@@ -214,25 +215,26 @@ describe('seguimiento del progreso', () => {
     expect(envios).toEqual([{ segundos: 33, completada: false }]);
   });
 
-  it('al llegar al 90 % la marca completada una sola vez y avisa', async () => {
+  it('al llegar al 95 % la marca completada una sola vez y avisa', async () => {
     const alCompletar = vi.fn();
     const { s, envios } = armar({ duracion: 100, alCompletar });
 
     await s.posicion(50);
     await s.posicion(90, 100);
     await s.posicion(95, 100);
+    await s.posicion(97, 100);
 
     expect(alCompletar).toHaveBeenCalledTimes(1);
-    expect(envios).toEqual([{ segundos: 90, completada: true }]);
+    expect(envios).toEqual([{ segundos: 95, completada: true }]);
     expect(s.completada).toBe(true);
   });
 
   it('usa la duración del reproductor si el editor no la guardó', async () => {
     const { s, envios } = armar({ duracion: null });
 
-    await s.posicion(91, 100);
+    await s.posicion(96, 100);
 
-    expect(envios).toEqual([{ segundos: 91, completada: true }]);
+    expect(envios).toEqual([{ segundos: 96, completada: true }]);
   });
 
   it('el fin del video la completa, con la posición al final', async () => {

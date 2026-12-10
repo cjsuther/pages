@@ -2,11 +2,11 @@
 //
 // El reproductor informa por dónde va; acá se guarda la posición máxima y se
 // manda a la API cada ~15 s, al pausar, al terminar y al salir de la página.
-// La lección queda completada al 90 % o con el evento de fin. Lo informa el
+// La lección queda completada al 95 % o con el evento de fin. Lo informa el
 // navegador: sirve para reanudar y para la barra de avance, no como prueba.
 
 export const CADA_MS = 15 * 1000;
-export const PARTE_PARA_COMPLETAR = 0.9;
+export const PARTE_PARA_COMPLETAR = 0.95;
 
 /** Si una posición ya alcanza para dar el video por visto. */
 export function llegoAlFinal(segundos, duracion) {

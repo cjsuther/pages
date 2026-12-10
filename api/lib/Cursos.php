@@ -124,6 +124,10 @@ class Cursos
             $datos['cargos_al_comprador'] = self::esVerdadero($body['cargos_al_comprador']) ? 1 : 0;
         }
 
+        if (array_key_exists('permitir_adelantar', $body)) {
+            $datos['permitir_adelantar'] = self::esVerdadero($body['permitir_adelantar']) ? 1 : 0;
+        }
+
         if (array_key_exists('precio', $body)) {
             $precio = ProductosDigitales::precio($body['precio']);
 
@@ -431,6 +435,7 @@ class Cursos
             'precio'              => isset($fila['precio']) && $fila['precio'] !== null ? round((float) $fila['precio'], 2) : null,
             'acceso_dias'         => $fila['acceso_dias'] === null ? null : (int) $fila['acceso_dias'],
             'cargos_al_comprador' => !empty($fila['cargos_al_comprador']),
+            'permitir_adelantar'  => !empty($fila['permitir_adelantar']),
             'url'                 => self::url($fila['slug']),
             'publicado_en'        => $fila['publicado_en'],
         ];
@@ -527,7 +532,7 @@ class Cursos
         $columnas = [];
         $valores = [];
 
-        foreach (['titulo', 'descripcion', 'portada_url', 'acceso_dias', 'cargos_al_comprador', 'slug'] as $campo) {
+        foreach (['titulo', 'descripcion', 'portada_url', 'acceso_dias', 'cargos_al_comprador', 'permitir_adelantar', 'slug'] as $campo) {
             if (array_key_exists($campo, $datos)) {
                 $columnas[] = $campo . ' = ?';
                 $valores[] = $datos[$campo];
@@ -778,7 +783,8 @@ class Cursos
     public static function leccion($db, $leccionId)
     {
         $stmt = $db->prepare('
-            SELECT l.*, m.course_id, c.page_id, c.estado AS curso_estado, c.slug AS curso_slug
+            SELECT l.*, m.course_id, c.page_id, c.estado AS curso_estado, c.slug AS curso_slug,
+                   c.permitir_adelantar AS curso_permitir_adelantar
             FROM course_lessons l
             INNER JOIN course_modules m ON m.id = l.module_id
             INNER JOIN courses c ON c.id = m.course_id AND c.borrado_en IS NULL

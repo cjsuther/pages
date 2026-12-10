@@ -216,6 +216,9 @@ function Leccion() {
                 titulo={leccion.titulo}
                 inicio={desdeDonde(leccion.segundos_vistos, leccion.duracion_seg, leccion.completada)}
                 cuestionarios={leccion.cuestionarios || []}
+                // Salvo que el curso lo permita, no se adelanta lo que no se vio (una vez completada, sí).
+                sinAdelantar={!leccion.permitir_adelantar && !leccion.completada}
+                vistoHasta={leccion.segundos_vistos}
                 alProgreso={seguimiento ? (s, d) => seguimiento.posicion(s, d) : undefined}
                 alPausa={seguimiento ? (s) => seguimiento.pausa(s) : undefined}
                 alFin={seguimiento ? () => seguimiento.fin() : undefined}

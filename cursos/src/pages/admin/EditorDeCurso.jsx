@@ -20,6 +20,7 @@ function datosDelFormulario(curso) {
     precio: curso.precio === null || curso.precio === undefined ? '' : String(curso.precio),
     acceso_dias: curso.acceso_dias === null || curso.acceso_dias === undefined ? '' : String(curso.acceso_dias),
     cargos_al_comprador: Boolean(curso.cargos_al_comprador),
+    permitir_adelantar: Boolean(curso.permitir_adelantar),
   };
 }
 
@@ -66,6 +67,15 @@ function DatosDelCurso({ curso, alActualizar }) {
         <input type="checkbox" className={CASILLA_INPUT} checked={datos.cargos_al_comprador} onChange={cambiar('cargos_al_comprador')} />
         Las comisiones (Mercado Pago y Rezon.ar) las paga quien compra
       </label>
+      <div>
+        <label className={CASILLA}>
+          <input type="checkbox" className={CASILLA_INPUT} checked={datos.permitir_adelantar} onChange={cambiar('permitir_adelantar')} />
+          Dejar que los alumnos adelanten los videos
+        </label>
+        <p className="mt-1 text-xs text-tinta-media">
+          Si no lo tildás, en las lecciones que todavía no completaron pueden volver atrás pero no saltar lo que no vieron.
+        </p>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <button type="submit" className={BOTON} disabled={Boolean(estado && estado.guardando)}>Guardar datos</button>
         {estado && estado.mensaje && <span role="status" className="text-sm text-verde-oscuro">{estado.mensaje}</span>}
