@@ -111,13 +111,19 @@ describe('/admin', () => {
     conSesion();
     const pedidos = simularApi({
       'GET cursos/admin/paginas.php': { body: DOS_PAGINAS },
-      'GET cursos/admin/cursos.php': { body: { cursos: [{ id: 3, titulo: 'Guitarra desde cero', estado: 'publicado', precio: 10000 }] } },
+      'GET cursos/admin/cursos.php': { body: { cursos: [{ id: 3, slug: 'guitarra', titulo: 'Guitarra desde cero', estado: 'publicado', precio: 10000 }] } },
     });
 
     abrir('/admin');
 
-    const curso = await screen.findByRole('link', { name: /Guitarra desde cero/ });
+    const curso = await screen.findByRole('link', { name: /^Guitarra desde cero/ });
     expect(curso).toHaveAttribute('href', '/admin/cursos/3');
+    // La vista previa, en otra pestaña.
+    const vista = screen.getByRole('link', { name: 'Vista previa de Guitarra desde cero (se abre en otra pestaña)' });
+    expect(vista).toHaveAttribute('href', '/c/guitarra');
+    expect(vista).toHaveAttribute('target', '_blank');
+    expect(vista.getAttribute('rel')).toContain('noopener');
+    expect(vista.className).toContain('min-h-[44px]');
     expect(curso).toHaveTextContent('Publicado · $ 10.000');
     expect(screen.getByRole('heading', { level: 2, name: 'La Sala' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Otra' })).not.toBeInTheDocument();
@@ -157,7 +163,7 @@ describe('/admin', () => {
     });
 
     abrir('/admin');
-    expect(await screen.findByRole('link', { name: /Guitarra desde cero/ })).toHaveTextContent('Borrador · Gratis');
+    expect(await screen.findByRole('link', { name: /^Guitarra desde cero/ })).toHaveTextContent('Borrador · Gratis');
 
     fireEvent.click(screen.getByRole('button', { name: 'Crear nuevo curso' }));
     const form = screen.getByRole('form', { name: 'Nuevo curso' });
@@ -185,7 +191,7 @@ describe('/admin', () => {
     });
 
     abrir('/admin');
-    expect(await screen.findByRole('link', { name: /Guitarra desde cero/ })).toHaveTextContent('raro · Gratis');
+    expect(await screen.findByRole('link', { name: /^Guitarra desde cero/ })).toHaveTextContent('raro · Gratis');
 
     fireEvent.click(screen.getByRole('button', { name: 'Crear nuevo curso' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
@@ -265,6 +271,16 @@ describe('/admin/cursos/:id', () => {
     expect(within(modulo).getByText('Se ve bien')).toBeInTheDocument();
     expect(within(modulo).getByText('12:34')).toBeInTheDocument();
     expect(within(modulo).getByText('Vista previa')).toBeInTheDocument();
+  });
+
+  it('tiene el botón de vista previa, que abre el curso en otra pestaña', async () => {
+    editor();
+
+    const vista = await screen.findByRole('link', { name: 'Vista previa (se abre en otra pestaña)' });
+    expect(vista).toHaveAttribute('href', '/c/guitarra');
+    expect(vista).toHaveAttribute('target', '_blank');
+    expect(vista.getAttribute('rel')).toContain('noopener');
+    expect(vista.className).toContain('min-h-[44px]');
   });
 
   it('un curso ajeno o inexistente', async () => {

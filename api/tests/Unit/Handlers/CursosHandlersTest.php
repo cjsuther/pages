@@ -59,6 +59,14 @@ class CursosHandlersTest extends HandlerTestCase
         $this->assertError(405, CursosHandler::progreso($this->db, new Request('GET')));
     }
 
+    public function testSoloElCreadorConElCursoSinPublicarEstaEnVistaPrevia()
+    {
+        $this->assertTrue(CursosHandler::esVistaPrevia('borrador', true));
+        $this->assertTrue(CursosHandler::esVistaPrevia('archivado', true));
+        $this->assertFalse(CursosHandler::esVistaPrevia('publicado', true), 'publicado, el creador con acceso cursa');
+        $this->assertFalse(CursosHandler::esVistaPrevia('borrador', false), 'un alumno sigue cursando un curso despublicado');
+    }
+
     // =============================================================== creador
 
     public function testElEditorPideSesion()

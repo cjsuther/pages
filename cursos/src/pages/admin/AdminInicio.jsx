@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { Plus } from 'lucide-react';
 import { api } from '../../api/cliente';
 import { useTitulo } from '../../hooks/useTitulo';
+import { BotonDeVistaPrevia } from '../../components/VistaPrevia';
 import { BOTON, BOTON_SECUNDARIO, CAMPO, ETIQUETA, TARJETA, pesos } from './estilos';
 
 const ESTADOS = { borrador: 'Borrador', publicado: 'Publicado', archivado: 'Archivado' };
@@ -171,13 +172,16 @@ function AdminInicio() {
           {cursos[p.id] && (
             <ul className="mt-3 divide-y divide-borde rounded-2xl border border-borde">
               {cursos[p.id].map((c) => (
-                <li key={c.id}>
-                  <Link to={`/admin/cursos/${c.id}`} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4 px-4 sm:px-5 py-3 sm:py-4 min-h-[44px] hover:bg-papel-hueso">
+                <li key={c.id} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 pb-3 sm:pb-0 sm:pr-4 hover:bg-papel-hueso">
+                  <Link to={`/admin/cursos/${c.id}`} className="flex flex-1 min-w-0 flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4 px-4 sm:px-5 pt-3 sm:py-4 min-h-[44px]">
                     <span className="min-w-0 break-words font-semibold text-tinta">{c.titulo}</span>
                     <span className="shrink-0 text-sm text-tinta-media">
                       {ESTADOS[c.estado] || c.estado} · {c.precio ? pesos(c.precio) : 'Gratis'}
                     </span>
                   </Link>
+                  <div className="px-4 sm:px-0">
+                    <BotonDeVistaPrevia slug={c.slug} titulo={c.titulo} className="w-full sm:w-auto" />
+                  </div>
                 </li>
               ))}
             </ul>

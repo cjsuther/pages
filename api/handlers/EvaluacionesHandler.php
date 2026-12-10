@@ -20,7 +20,8 @@ class EvaluacionesHandler
      * y, si quien contesta tiene el curso, anota el intento.
      *
      * Quien administra la página sin tener el curso puede probar sus
-     * preguntas: se corrigen pero no se guardan.
+     * preguntas: se corrigen pero no se guardan. Con el curso sin publicar
+     * tampoco se guardan aunque tenga acceso (CursosHandler::esVistaPrevia).
      */
     public static function responder($db, Request $req)
     {
@@ -50,7 +51,7 @@ class EvaluacionesHandler
                 : Response::notFound(self::NO_ENCONTRADO);
         }
 
-        $guardar = $acceso !== null;
+        $guardar = $acceso !== null && !CursosHandler::esVistaPrevia($c['curso_estado'], $esCreador);
         $fila = null;
 
         if ($guardar) {

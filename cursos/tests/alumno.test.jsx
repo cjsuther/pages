@@ -175,8 +175,33 @@ describe('el curso', () => {
 
     abrir('/c/guitarra');
 
-    expect(await screen.findByText('Lo ves como creador · borrador')).toBeInTheDocument();
+    const franja = await screen.findByRole('status');
+    expect(franja).toHaveTextContent('Vista previa: este curso todavía no está publicado.');
+    expect(within(franja).getByRole('link', { name: 'Volver a editar' })).toHaveAttribute('href', '/admin/cursos/3');
+    expect(screen.queryByText('Lo ves como creador')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /La mano izquierda/ })).toBeInTheDocument();
+  });
+
+  it('publicado, el creador no ve la franja de vista previa', async () => {
+    conSesion();
+    simularApi({ 'GET cursos/curso.php': { body: curso({ acceso: null, creador: true }) } });
+
+    abrir('/c/guitarra');
+
+    expect(await screen.findByText('Lo ves como creador')).toBeInTheDocument();
+    expect(screen.queryByText(/Vista previa:/)).not.toBeInTheDocument();
+  });
+
+  it('un alumno con acceso a un curso despublicado no ve la franja', async () => {
+    conSesion();
+    const datos = curso();
+    datos.curso.estado = 'borrador';
+    simularApi({ 'GET cursos/curso.php': { body: datos } });
+
+    abrir('/c/guitarra');
+
+    expect(await screen.findByRole('link', { name: /Seguir el curso/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Vista previa:/)).not.toBeInTheDocument();
   });
 
   it('un curso que no existe es un 404', async () => {
@@ -376,6 +401,29 @@ describe('la lección', () => {
     expect(screen.getByRole('link', { name: 'Comprar el curso · $ 5.000' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Anterior' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Siguiente' })).not.toBeInTheDocument();
+
+    await waitFor(() => expect(players).toHaveLength(1));
+    players[0].tiempo = 299;
+    act(() => players[0].eventos.onStateChange({ data: 2 }));
+    act(() => players[0].eventos.onStateChange({ data: 0 }));
+    await esperar();
+    expect(pedidos.some((p) => p.clave === 'POST cursos/progreso.php')).toBe(false);
+  });
+
+  it('el creador en borrador: franja arriba, recorre las lecciones y no deja progreso aunque tenga acceso', async () => {
+    conSesion();
+    const players = simularYouTube({ duracion: 300 });
+    const datos = curso({ creador: true });
+    datos.curso.estado = 'borrador';
+    const pedidos = apiDeLeccion(datos, { vista_previa: false, segundos_vistos: 0 });
+
+    abrir('/c/guitarra/leccion/22');
+
+    const franja = await screen.findByRole('status');
+    expect(franja).toHaveTextContent('Vista previa: este curso todavía no está publicado.');
+    expect(within(franja).getByRole('link', { name: 'Volver a editar' })).toHaveAttribute('href', '/admin/cursos/3');
+    expect(screen.getByRole('link', { name: 'Anterior' })).toHaveAttribute('href', '/c/guitarra/leccion/21');
+    expect(screen.getByRole('link', { name: 'Siguiente' })).toHaveAttribute('href', '/c/guitarra/leccion/23');
 
     await waitFor(() => expect(players).toHaveLength(1));
     players[0].tiempo = 299;
