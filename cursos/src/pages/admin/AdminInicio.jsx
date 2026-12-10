@@ -3,12 +3,14 @@ import { Link, useNavigate } from 'react-router';
 import { Plus } from 'lucide-react';
 import { api } from '../../api/cliente';
 import { useTitulo } from '../../hooks/useTitulo';
-import { BOTON, CAMPO, ETIQUETA, TARJETA, pesos } from './estilos';
+import { BOTON, BOTON_SECUNDARIO, CAMPO, ETIQUETA, TARJETA, pesos } from './estilos';
 
 const ESTADOS = { borrador: 'Borrador', publicado: 'Publicado', archivado: 'Archivado' };
 
 /**
- * /admin: las páginas de la persona con sus cursos, y el alta de uno nuevo.
+ * /admin: los cursos de la persona agrupados por página, con el alta de uno
+ * nuevo arriba de todo. Sólo se listan las páginas que ya tienen cursos; el
+ * alta deja elegir cualquiera de las que administra (para crear el primero).
  * Cualquier página puede tener cursos (decisión del 07/12/2026).
  */
 function AdminInicio() {
@@ -19,6 +21,7 @@ function AdminInicio() {
   const [error, setError] = useState(null);
   const [nuevo, setNuevo] = useState({ page_id: '', titulo: '', precio: '' });
   const [creando, setCreando] = useState(false);
+  const [formAbierto, setFormAbierto] = useState(false);
 
   useEffect(() => {
     let activo = true;
@@ -31,9 +34,12 @@ function AdminInicio() {
 
         setPaginas(lista);
         setNuevo((n) => ({ ...n, page_id: lista.length ? String(lista[0].id) : '' }));
+        // Sin ningún curso todavía, el alta ya aparece abierta.
+        setFormAbierto(lista.length > 0 && lista.every((p) => !p.cursos));
 
+        // Las páginas sin cursos no se listan: no hace falta pedirlos.
         const porPagina = {};
-        await Promise.all(lista.map(async (p) => {
+        await Promise.all(lista.filter((p) => p.cursos > 0).map(async (p) => {
           porPagina[p.id] = (await api('cursos/admin/cursos.php', { query: { page_id: p.id } })).cursos;
         }));
 
@@ -69,11 +75,27 @@ function AdminInicio() {
       : <p className="text-tinta-media">Cargando tus páginas…</p>;
   }
 
+  // Mientras cargan, se muestran las que dicen tener cursos; después, las que
+  // de verdad los tienen.
+  const conCursos = paginas.filter((p) => (cursos[p.id] === undefined ? p.cursos > 0 : cursos[p.id].length > 0));
+
   return (
     <div className="space-y-10">
-      <header>
-        <h1 className="text-3xl font-bold text-tinta">Cursos que das</h1>
-        <p className="mt-2 text-tinta-media">Armá tus cursos en módulos y lecciones, con los videos de tu cuenta de YouTube o Vimeo.</p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-tinta">Cursos que das</h1>
+          <p className="mt-2 text-tinta-media">Armá tus cursos en módulos y lecciones, con los videos de tu cuenta de YouTube o Vimeo.</p>
+        </div>
+        {paginas.length > 0 && !formAbierto && (
+          <button
+            type="button"
+            className={BOTON}
+            onClick={() => setFormAbierto(true)}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            Crear nuevo curso
+          </button>
+        )}
       </header>
 
       {error && <p role="alert" className="text-red-700">{error}</p>}
@@ -84,31 +106,7 @@ function AdminInicio() {
         </p>
       )}
 
-      {paginas.map((p) => (
-        <section key={p.id} aria-labelledby={`pagina-${p.id}`}>
-          <h2 id={`pagina-${p.id}`} className="text-lg font-semibold text-tinta">{p.titulo}</h2>
-          {cursos[p.id] === undefined && <p className="mt-2 text-sm text-tinta-media">Cargando…</p>}
-          {cursos[p.id] && cursos[p.id].length === 0 && (
-            <p className="mt-2 text-sm text-tinta-media">Todavía no tiene cursos.</p>
-          )}
-          {cursos[p.id] && cursos[p.id].length > 0 && (
-            <ul className="mt-3 divide-y divide-borde rounded-2xl border border-borde">
-              {cursos[p.id].map((c) => (
-                <li key={c.id}>
-                  <Link to={`/admin/cursos/${c.id}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-papel-hueso">
-                    <span className="font-semibold text-tinta">{c.titulo}</span>
-                    <span className="text-sm text-tinta-media">
-                      {ESTADOS[c.estado] || c.estado} · {c.precio ? pesos(c.precio) : 'Gratis'}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ))}
-
-      {paginas.length > 0 && (
+      {paginas.length > 0 && formAbierto && (
         <form onSubmit={crear} className={`${TARJETA} space-y-4`} aria-label="Nuevo curso">
           <h2 className="text-lg font-semibold text-tinta">Nuevo curso</h2>
           {paginas.length > 1 && (
@@ -133,6 +131,7 @@ function AdminInicio() {
                 value={nuevo.titulo}
                 maxLength={200}
                 required
+                autoFocus
                 onChange={(e) => setNuevo({ ...nuevo, titulo: e.target.value })}
               />
             </div>
@@ -147,12 +146,44 @@ function AdminInicio() {
               />
             </div>
           </div>
-          <button type="submit" className={BOTON} disabled={creando || !nuevo.titulo.trim()}>
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            Crear curso
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" className={BOTON} disabled={creando || !nuevo.titulo.trim()}>
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              Crear curso
+            </button>
+            {conCursos.length > 0 && (
+              <button type="button" className={BOTON_SECUNDARIO} onClick={() => setFormAbierto(false)}>
+                Cancelar
+              </button>
+            )}
+          </div>
         </form>
       )}
+
+      {paginas.length > 0 && conCursos.length === 0 && (
+        <p className="text-tinta-media">Todavía no creaste ningún curso.</p>
+      )}
+
+      {conCursos.map((p) => (
+        <section key={p.id} aria-labelledby={`pagina-${p.id}`}>
+          <h2 id={`pagina-${p.id}`} className="text-lg font-semibold text-tinta">{p.titulo}</h2>
+          {cursos[p.id] === undefined && <p className="mt-2 text-sm text-tinta-media">Cargando…</p>}
+          {cursos[p.id] && (
+            <ul className="mt-3 divide-y divide-borde rounded-2xl border border-borde">
+              {cursos[p.id].map((c) => (
+                <li key={c.id}>
+                  <Link to={`/admin/cursos/${c.id}`} className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-papel-hueso">
+                    <span className="font-semibold text-tinta">{c.titulo}</span>
+                    <span className="text-sm text-tinta-media">
+                      {ESTADOS[c.estado] || c.estado} · {c.precio ? pesos(c.precio) : 'Gratis'}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
     </div>
   );
 }
