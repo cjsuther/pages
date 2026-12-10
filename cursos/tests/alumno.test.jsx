@@ -179,19 +179,31 @@ describe('el curso', () => {
 
     const franja = await screen.findByRole('status');
     expect(franja).toHaveTextContent('Vista previa: este curso todavía no está publicado.');
+    expect(franja).toHaveTextContent('En vista previa tu avance no se guarda');
     expect(within(franja).getByRole('link', { name: 'Volver a editar' })).toHaveAttribute('href', '/admin/cursos/3');
-    expect(screen.queryByText('Lo ves como creador')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /La mano izquierda/ })).toBeInTheDocument();
   });
 
-  it('publicado, el creador no ve la franja de vista previa', async () => {
+  it('publicado y sin tenerlo, el creador ve que su avance no se guarda (no es vista previa)', async () => {
     conSesion();
     simularApi({ 'GET cursos/curso.php': { body: curso({ acceso: null, creador: true }) } });
 
     abrir('/c/guitarra');
 
-    expect(await screen.findByText('Lo ves como creador')).toBeInTheDocument();
+    const franja = await screen.findByRole('status');
+    expect(franja).toHaveTextContent('Lo ves como creador');
+    expect(franja).toHaveTextContent('tu avance no se guarda porque no tenés el curso como alumno');
     expect(screen.queryByText(/Vista previa:/)).not.toBeInTheDocument();
+  });
+
+  it('publicado y con el curso, el creador cursa como un alumno: sin franja', async () => {
+    conSesion();
+    simularApi({ 'GET cursos/curso.php': { body: curso({ creador: true }) } });
+
+    abrir('/c/guitarra');
+
+    expect(await screen.findByRole('progressbar', { name: 'Avance del curso' })).toBeInTheDocument();
+    expect(screen.queryByText(/no se guarda/)).not.toBeInTheDocument();
   });
 
   it('un alumno con acceso a un curso despublicado no ve la franja', async () => {
@@ -512,6 +524,54 @@ describe('la lección', () => {
     act(() => players[0].eventos.onStateChange({ data: 0 }));
     await esperar();
     expect(pedidos.some((p) => p.clave === 'POST cursos/progreso.php')).toBe(false);
+  });
+
+  it('el creador de un curso publicado que no lo tiene: la lección avisa que no guarda su avance', async () => {
+    conSesion();
+    const players = simularYouTube({ duracion: 300 });
+    const pedidos = apiDeLeccion({ acceso: null, creador: true }, { vista_previa: false, segundos_vistos: 0 });
+
+    abrir('/c/guitarra/leccion/22');
+
+    const franja = await screen.findByRole('status');
+    expect(franja).toHaveTextContent('tu avance no se guarda porque no tenés el curso como alumno');
+    await waitFor(() => expect(players).toHaveLength(1));
+    players[0].tiempo = 299;
+    act(() => players[0].eventos.onStateChange({ data: 0 }));
+    await esperar();
+    expect(pedidos.some((p) => p.clave === 'POST cursos/progreso.php')).toBe(false);
+  });
+
+  it('un alumno con acceso: completar una lección se ve en el temario y en el avance del curso', async () => {
+    conSesion();
+    let completadas = 1;
+    const datos = () => {
+      const d = curso();
+      d.modulos[0].lecciones[2].completada = completadas > 1;
+
+      return d;
+    };
+    const pedidos = simularApi({
+      'GET cursos/curso.php': () => ({ body: datos() }),
+      'GET cursos/leccion.php': { body: { leccion: leccion({ id: 23, titulo: 'Lectura', tipo: 'texto', video: null, vista_previa: false, duracion_seg: null, segundos_vistos: 0 }) } },
+      'POST cursos/progreso.php': (u, o) => {
+        completadas = 2;
+
+        return { body: { guardado: true, completada: JSON.parse(o.body).completada, pendientes: 0, avance: { lecciones: 3, completadas } } };
+      },
+    });
+
+    abrir('/c/guitarra/leccion/23');
+
+    fireEvent.click(await screen.findByRole('button', { name: /Marcar como completada/ }));
+    expect(await screen.findByText('Completada')).toBeInTheDocument();
+    const temario = screen.getByRole('navigation', { name: 'Temario' });
+    expect(within(temario).getAllByLabelText('Completada')).toHaveLength(2);
+    expect(cuerpoDe(pedidos.find((p) => p.clave === 'POST cursos/progreso.php'))).toEqual({ leccion_id: 23, segundos: 0, completada: true });
+
+    // Al volver al curso, el avance lo trae la API.
+    fireEvent.click(screen.getByRole('link', { name: /Guitarra desde cero/ }));
+    expect(await screen.findByText('2 de 3 lecciones · 67%')).toBeInTheDocument();
   });
 
   it('sin el curso, una lección paga muestra el candado y dónde comprarlo', async () => {
