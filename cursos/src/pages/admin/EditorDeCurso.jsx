@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, EyeOff, Upload } from 'lucide-react';
 import { api } from '../../api/cliente';
 import { useTitulo } from '../../hooks/useTitulo';
 import Temario from './Temario';
 import Materiales from './Materiales';
 import Alumnos from './Alumnos';
 import Portada from './Portada';
+import { BotonDeVistaPrevia } from '../../components/VistaPrevia';
 import { BOTON, BOTON_SECUNDARIO, CAMPO, CASILLA, CASILLA_INPUT, ETIQUETA, LINK_SUELTO, TARJETA } from './estilos';
 
 const ESTADOS = { borrador: 'Borrador', publicado: 'Publicado', archivado: 'Archivado' };
@@ -132,17 +133,20 @@ function EditorDeCurso() {
             {publicado && <> · <span className="break-all">{curso.url}</span></>}
           </p>
         </div>
-        {publicado ? (
-          <button type="button" className={BOTON_SECUNDARIO} onClick={() => cambiarEstado('borrador')}>
-            <EyeOff className="w-4 h-4" aria-hidden="true" />
-            Despublicar
-          </button>
-        ) : (
-          <button type="button" className={BOTON} onClick={() => cambiarEstado('publicado')}>
-            <Eye className="w-4 h-4" aria-hidden="true" />
-            Publicar
-          </button>
-        )}
+        <div className="flex flex-col sm:flex-row gap-2 sm:gap-3 shrink-0">
+          <BotonDeVistaPrevia slug={curso.slug} className="w-full sm:w-auto" />
+          {publicado ? (
+            <button type="button" className={`${BOTON_SECUNDARIO} w-full sm:w-auto`} onClick={() => cambiarEstado('borrador')}>
+              <EyeOff className="w-4 h-4" aria-hidden="true" />
+              Despublicar
+            </button>
+          ) : (
+            <button type="button" className={`${BOTON} w-full sm:w-auto`} onClick={() => cambiarEstado('publicado')}>
+              <Upload className="w-4 h-4" aria-hidden="true" />
+              Publicar
+            </button>
+          )}
+        </div>
       </header>
 
       {errorDeEstado && <p role="alert" className="font-semibold text-red-700">{errorDeEstado}</p>}

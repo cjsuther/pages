@@ -13,6 +13,7 @@ import { resuelta } from '../video/placas';
 import NoEncontrada from './NoEncontrada';
 import { BotonDeCompra, useCurso } from './Curso';
 import { LINK_SUELTO } from './admin/estilos';
+import { FranjaDeVistaPrevia, esVistaPreviaDelCreador } from '../components/VistaPrevia';
 
 /** Marca una lección como completada en el temario que ya está en pantalla. */
 function conCompletada(datos, leccionId) {
@@ -108,7 +109,10 @@ function Leccion() {
     setLeccion((l) => (l && l.id === leccionId ? { ...l, completada: true } : l));
   }, [setDatos]);
 
-  const mide = Boolean(datos && datos.acceso);
+  // En vista previa (el creador, con el curso sin publicar) no se mide nada,
+  // aunque también tenga acceso: la API tampoco lo guardaría.
+  const vistaPrevia = esVistaPreviaDelCreador(datos);
+  const mide = Boolean(datos && datos.acceso) && !vistaPrevia;
   const seguimiento = useSeguimiento(leccion, mide, marcarCompletada);
 
   /**
@@ -183,6 +187,7 @@ function Leccion() {
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      {vistaPrevia && <div className="lg:col-span-2"><FranjaDeVistaPrevia curso={curso} /></div>}
       <div className="space-y-6 min-w-0">
         <Link to={`/c/${curso.slug}`} className={`${LINK_SUELTO} max-w-full text-tinta-media hover:text-verde-oscuro`}>
           <ArrowLeft className="w-4 h-4 shrink-0" aria-hidden="true" />

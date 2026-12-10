@@ -516,6 +516,57 @@ class EvaluacionesTest extends IntegracionTestCase
         $this->assertSame(0, (int) $this->valor('SELECT COUNT(*) FROM course_quiz_attempts'));
     }
 
+    /**
+     * Con el curso sin publicar, el creador está en vista previa: aunque
+     * también tenga acceso, no deja progreso ni intentos y no ve los que
+     * hubiera dejado. Un alumno con acceso a ese curso sigue cursando.
+     */
+    public function testEnBorradorElCreadorConAccesoNoDejaProgresoNiIntentos()
+    {
+        list($placa, $parcial) = $this->conPreguntas();
+        $this->darAcceso($this->duenaId);
+        $this->darAcceso($this->alumnoId);
+
+        // Publicado: el creador con acceso cursa como cualquier alumno.
+        $this->assertTrue($this->progreso($this->duenaId, $this->curso['video'], 20)->body['guardado']);
+        $this->assertSame(1, (int) $this->valor('SELECT COUNT(*) FROM course_progress WHERE user_id = ?', [$this->duenaId]));
+
+        $this->assertStatus(200, CursosAdminHandler::publicar($this->db, $this->post(['id' => $this->curso['id'], 'estado' => 'borrador'], $this->duena())));
+
+        $curso = CursosHandler::curso($this->db, $this->enCursos($this->duenaId, 'GET', ['slug' => $this->curso['slug']]));
+        $this->assertStatus(200, $curso);
+        $this->assertSame('borrador', $curso->body['curso']['estado']);
+        $this->assertTrue($curso->body['creador']);
+        $this->assertSame([0, 0, 0, 0], array_column($curso->body['modulos'][0]['lecciones'], 'segundos_vistos'),
+            'en vista previa no se muestra el progreso de antes');
+        $this->assertSame(0, $this->leccion($this->duenaId, $this->curso['video'])->body['leccion']['segundos_vistos']);
+        $this->assertSame([false, false, false, false], array_column($curso->body['modulos'][0]['lecciones'], 'bloqueada'));
+
+        $video = $this->leccion($this->duenaId, $this->curso['video']);
+        $this->assertStatus(200, $video);
+        $this->assertCount(1, $video->body['leccion']['cuestionarios'], 've las placas');
+
+        $r = $this->progreso($this->duenaId, $this->curso['video'], 600, true);
+        $this->assertStatus(200, $r);
+        $this->assertFalse($r->body['guardado']);
+        $r = $this->responder($this->duenaId, $placa, [(string) $this->preguntasDe($placa)[0] => 1]);
+        $this->assertStatus(200, $r);
+        $this->assertFalse($r->body['guardado']);
+        $r = $this->rendirParcial($this->duenaId, $parcial, 1);
+        $this->assertFalse($r->body['guardado']);
+        $r = $this->rendirParcial($this->duenaId, $parcial, 3);
+        $this->assertTrue($r->body['aprobado']);
+        $this->assertFalse($r->body['guardado']);
+
+        $this->assertSame(1, (int) $this->valor('SELECT COUNT(*) FROM course_progress WHERE user_id = ?', [$this->duenaId]), 'sólo el de antes');
+        $this->assertSame(0, (int) $this->valor('SELECT COUNT(*) FROM course_quiz_attempts'));
+
+        // El alumno que ya lo tenía sigue cursando aunque esté despublicado.
+        $this->assertTrue($this->progreso($this->alumnoId, $this->curso['video'], 10)->body['guardado']);
+        $this->assertTrue($this->rendirParcial($this->alumnoId, $parcial, 3)->body['guardado']);
+        $this->assertSame(1, (int) $this->valor('SELECT COUNT(*) FROM course_quiz_attempts WHERE user_id = ?', [$this->alumnoId]));
+    }
+
     public function testLosIntentosSonDeAlumnosDelCurso()
     {
         list(, $parcial) = $this->conPreguntas();

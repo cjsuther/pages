@@ -11,6 +11,9 @@
  *
  * Quien administra la página del curso lo ve entero aunque no lo haya
  * comprado, también en borrador: es como prueba lo que va a ver el alumno.
+ * Mientras el curso no está publicado eso es una vista previa
+ * (self::esVistaPrevia): no deja progreso ni intentos aunque también tenga
+ * acceso, y no se le muestra el que hubiera dejado antes.
  */
 class CursosHandler
 {
@@ -70,7 +73,7 @@ class CursosHandler
             return Response::notFound(self::NO_ENCONTRADO);
         }
 
-        $progreso = ProgresoDeCursos::delCurso($db, $userId, $curso['id']);
+        $progreso = self::esVistaPrevia($curso['estado'], $esCreador) ? [] : ProgresoDeCursos::delCurso($db, $userId, $curso['id']);
         $bloqueo = self::bloqueo($db, $userId, $curso['id'], $acceso, $esCreador);
         $modulos = array_map(function ($m) use ($progreso, $bloqueo) {
             $m['lecciones'] = array_map(function ($l) use ($progreso, $bloqueo) {
@@ -156,7 +159,8 @@ class CursosHandler
             return self::bloqueada($bloqueo);
         }
 
-        $progreso = ProgresoDeCursos::delCurso($db, $userId, $leccion['course_id']);
+        $vistaPrevia = self::esVistaPrevia($leccion['curso_estado'], $esCreador);
+        $progreso = $vistaPrevia ? [] : ProgresoDeCursos::delCurso($db, $userId, $leccion['course_id']);
 
         // Los materiales no son de vista previa: sólo con el curso.
         $materiales = $acceso !== null || $esCreador ? self::materiales($db, $leccion['course_id'], $id) : [];
@@ -166,7 +170,7 @@ class CursosHandler
         $cuestionarios = [];
 
         if ($acceso !== null || $esCreador) {
-            $filas = $acceso !== null ? Evaluaciones::filasDelAlumno($db, $userId, $leccion['course_id']) : [];
+            $filas = $acceso !== null && !$vistaPrevia ? Evaluaciones::filasDelAlumno($db, $userId, $leccion['course_id']) : [];
             $cuestionarios = array_map(function ($c) use ($filas) {
                 return Evaluaciones::paraElAlumno($c, isset($filas[$c['id']]) ? $filas[$c['id']] : null);
             }, Evaluaciones::deLaLeccion($db, $id));
@@ -185,7 +189,9 @@ class CursosHandler
 
     /**
      * POST {leccion_id, segundos?, completada?}: anota el avance. Sólo con el
-     * acceso vigente: una vista previa no deja progreso.
+     * acceso vigente: una vista previa no deja progreso. Tampoco la del
+     * creador en un curso sin publicar, aunque tenga acceso: responde
+     * guardado: false sin anotar nada.
      *
      * Un video llegado al 90 % de su duración (la que guardó el editor) queda
      * completado aunque el navegador no lo diga: el reproductor también lo
@@ -223,6 +229,12 @@ class CursosHandler
             return Response::error(403, self::SIN_ACCESO);
         }
 
+        $esCreador = self::esCreador($db, ['page_id' => $leccion['page_id']], $userId);
+
+        if (self::esVistaPrevia($leccion['curso_estado'], $esCreador)) {
+            return Response::ok(['guardado' => false, 'completada' => false, 'pendientes' => 0, 'avance' => null]);
+        }
+
         $bloqueo = self::bloqueo($db, $userId, $leccion['course_id'], $acceso, false);
 
         if (isset($bloqueo['bloqueadas'][(int) $leccion['id']])) {
@@ -255,6 +267,7 @@ class CursosHandler
         $completada = $completada || self::yaCompletada($db, $userId, $leccion);
 
         return Response::ok([
+            'guardado'   => true,
             'completada' => $completada,
             'pendientes' => count($pendientes),
             'avance'     => ProgresoDeCursos::avance($db, $userId, $leccion['course_id']),
@@ -447,6 +460,15 @@ class CursosHandler
         $id = (int) $leccion['id'];
 
         return isset($progreso[$id]) && $progreso[$id]['completada'];
+    }
+
+    /**
+     * Si quien administra la página está mirando un curso sin publicar: es
+     * una vista previa, no cursa (no deja progreso ni intentos).
+     */
+    public static function esVistaPrevia($estadoDelCurso, $esCreador)
+    {
+        return $esCreador && $estadoDelCurso !== 'publicado';
     }
 
     private static function esCreador($db, array $curso, $userId)
