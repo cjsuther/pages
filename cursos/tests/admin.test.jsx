@@ -1,17 +1,31 @@
 import React from 'react';
 import { vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router';
 import App from '../src/App';
 import { navegador } from '../src/auth/sesion';
 import { conSesion, cuerpoDe, cursoDePrueba, reiniciar, simularApi } from './ayudantes';
 
 beforeEach(reiniciar);
 
+/** Dónde está la app (con el query) y un botón Atrás, como el del navegador. */
+function Donde() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  return (
+    <>
+      <p data-testid="donde">{location.pathname + location.search}</p>
+      <button type="button" onClick={() => navigate(-1)}>Atrás del navegador</button>
+    </>
+  );
+}
+
 function abrir(ruta) {
   return render(
     <MemoryRouter initialEntries={[ruta]}>
       <App />
+      <Routes><Route path="*" element={<Donde />} /></Routes>
     </MemoryRouter>
   );
 }
@@ -246,7 +260,7 @@ describe('/admin', () => {
 
 // ============================================================== el editor
 
-function editor(rutas = {}, datos = cursoDePrueba()) {
+function editor(rutas = {}, datos = cursoDePrueba(), ruta = '/admin/cursos/3') {
   conSesion();
   const pedidos = simularApi({
     'GET cursos/admin/cursos.php': { body: datos },
@@ -255,10 +269,12 @@ function editor(rutas = {}, datos = cursoDePrueba()) {
     'GET cursos/admin/cuestionarios.php': { body: { cuestionarios: [] } },
     ...rutas,
   });
-  abrir('/admin/cursos/3');
+  abrir(ruta);
 
   return pedidos;
 }
+
+const INFORMACION = '/admin/cursos/3?solapa=informacion';
 
 describe('/admin/cursos/:id', () => {
   it('muestra el curso con su temario y el estado de cada video', async () => {
@@ -271,6 +287,62 @@ describe('/admin/cursos/:id', () => {
     expect(within(modulo).getByText('Se ve bien')).toBeInTheDocument();
     expect(within(modulo).getByText('12:34')).toBeInTheDocument();
     expect(within(modulo).getByText('Vista previa')).toBeInTheDocument();
+  });
+
+  it('tiene cuatro solapas; por defecto, Contenido', async () => {
+    editor();
+
+    const solapas = await screen.findAllByRole('tab');
+    expect(solapas.map((t) => t.textContent)).toEqual(['Información', 'Contenido', 'Material', 'Alumnos']);
+    expect(screen.getByRole('tab', { name: 'Contenido' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel', { name: 'Contenido' })).toBeInTheDocument();
+    solapas.forEach((t) => expect(t.className).toContain('min-h-[44px]'));
+    // En el celular la fila se desliza de costado.
+    expect(screen.getByRole('tablist').className).toContain('overflow-x-auto');
+  });
+
+  it('la solapa activa va en la dirección: se puede volver a ella', async () => {
+    editor();
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Alumnos' }));
+    expect(screen.getByTestId('donde')).toHaveTextContent('/admin/cursos/3?solapa=alumnos');
+    expect(await screen.findByText('Todavía nadie tiene este curso.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Información' }));
+    expect(screen.getByTestId('donde')).toHaveTextContent('/admin/cursos/3?solapa=informacion');
+    expect(screen.getByRole('button', { name: 'Guardar datos' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Portada del curso' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Publicación' })).toBeInTheDocument();
+
+    // Atrás vuelve a la solapa anterior.
+    fireEvent.click(screen.getByRole('button', { name: 'Atrás del navegador' }));
+    expect(await screen.findByRole('tab', { name: 'Alumnos' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('entra directo a la solapa de la dirección; una que no existe es Contenido', async () => {
+    editor({}, cursoDePrueba(), '/admin/cursos/3?solapa=material');
+    expect(await screen.findByRole('tab', { name: 'Material' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tabpanel', { name: 'Material' })).toBeInTheDocument();
+  });
+
+  it('una solapa desconocida abre Contenido', async () => {
+    editor({}, cursoDePrueba(), '/admin/cursos/3?solapa=cualquiera');
+    expect(await screen.findByRole('tab', { name: 'Contenido' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('con el teclado, las flechas pasan de solapa', async () => {
+    editor();
+
+    const contenido = await screen.findByRole('tab', { name: 'Contenido' });
+    expect(contenido).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('tab', { name: 'Material' })).toHaveAttribute('tabindex', '-1');
+    fireEvent.keyDown(contenido, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Material' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Material' })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Material' }), { key: 'Home' });
+    expect(screen.getByRole('tab', { name: 'Información' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Información' }), { key: 'ArrowLeft' });
+    expect(screen.getByRole('tab', { name: 'Alumnos' })).toHaveAttribute('aria-selected', 'true');
   });
 
   it('tiene el botón de vista previa, que abre el curso en otra pestaña', async () => {
@@ -293,7 +365,7 @@ describe('/admin/cursos/:id', () => {
   it('guarda los datos del curso', async () => {
     const pedidos = editor({
       'PUT cursos/admin/cursos.php': { body: cursoDePrueba({ curso: { titulo: 'Guitarra para todos', acceso_dias: 365 } }) },
-    });
+    }, cursoDePrueba(), INFORMACION);
 
     fireEvent.change(await screen.findByLabelText('Título'), { target: { value: 'Guitarra para todos' } });
     fireEvent.change(screen.getByLabelText('Días de acceso (vacío = para siempre)'), { target: { value: '365' } });
@@ -308,7 +380,7 @@ describe('/admin/cursos/:id', () => {
   });
 
   it('por defecto los alumnos no adelantan los videos; se puede permitir', async () => {
-    const pedidos = editor({ 'PUT cursos/admin/cursos.php': { body: cursoDePrueba({ curso: { permitir_adelantar: true } }) } });
+    const pedidos = editor({ 'PUT cursos/admin/cursos.php': { body: cursoDePrueba({ curso: { permitir_adelantar: true } }) } }, cursoDePrueba(), INFORMACION);
 
     const casilla = await screen.findByLabelText('Dejar que los alumnos adelanten los videos');
     expect(casilla).not.toBeChecked();
@@ -320,7 +392,7 @@ describe('/admin/cursos/:id', () => {
   });
 
   it('un error al guardar los datos se muestra', async () => {
-    editor({ 'PUT cursos/admin/cursos.php': { status: 409, body: { error: 'Ya hay un curso con esa dirección.' } } });
+    editor({ 'PUT cursos/admin/cursos.php': { status: 409, body: { error: 'Ya hay un curso con esa dirección.' } } }, cursoDePrueba(), INFORMACION);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Guardar datos' }));
 
@@ -332,7 +404,7 @@ describe('/admin/cursos/:id', () => {
       'POST cursos/admin/publicar.php': (url, opciones) => ({
         body: cursoDePrueba({ curso: { estado: JSON.parse(opciones.body).estado } }),
       }),
-    });
+    }, cursoDePrueba(), INFORMACION);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
     expect(await screen.findByRole('button', { name: 'Despublicar' })).toBeInTheDocument();
@@ -345,7 +417,7 @@ describe('/admin/cursos/:id', () => {
   });
 
   it('si no se puede publicar, dice por qué', async () => {
-    editor({ 'POST cursos/admin/publicar.php': { status: 409, body: { error: 'El curso tiene que tener al menos una lección para publicarse.' } } });
+    editor({ 'POST cursos/admin/publicar.php': { status: 409, body: { error: 'El curso tiene que tener al menos una lección para publicarse.' } } }, cursoDePrueba(), INFORMACION);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Publicar' }));
 
@@ -364,7 +436,7 @@ describe('portada', () => {
   }
 
   it('no hay campo para pegar el link de una imagen', async () => {
-    editor();
+    editor({}, cursoDePrueba(), INFORMACION);
 
     await screen.findByRole('region', { name: 'Portada del curso' });
     expect(screen.queryByLabelText(/link de la portada/i)).not.toBeInTheDocument();
@@ -375,7 +447,7 @@ describe('portada', () => {
     const pedidos = editor({
       'POST cursos/admin/portada.php': { body: cursoDePrueba({ curso: { portada_url: PORTADA } }) },
       'DELETE cursos/admin/portada.php': { body: cursoDePrueba() },
-    });
+    }, cursoDePrueba(), INFORMACION);
 
     const portada = await screen.findByRole('region', { name: 'Portada del curso' });
     expect(within(portada).getByText('Todavía no tiene portada.')).toBeInTheDocument();
@@ -399,7 +471,7 @@ describe('portada', () => {
     ['más de 600 KB', imagen('tapa.jpg', 600 * 1024 + 1, 'image/jpeg'), '600 KB'],
     ['un archivo vacío', imagen('tapa.png', 0), 'vacía'],
   ])('no sube %s', async (_, elegido, mensaje) => {
-    const pedidos = editor();
+    const pedidos = editor({}, cursoDePrueba(), INFORMACION);
 
     const portada = await screen.findByRole('region', { name: 'Portada del curso' });
     fireEvent.change(within(portada).getByLabelText('Subir portada'), { target: { files: [elegido] } });
@@ -409,7 +481,7 @@ describe('portada', () => {
   });
 
   it('sin imagen elegida no hace nada más que pedirla, y muestra el error del servidor', async () => {
-    editor({ 'POST cursos/admin/portada.php': { status: 400, body: { error: 'La imagen llegó incompleta o dañada.' } } });
+    editor({ 'POST cursos/admin/portada.php': { status: 400, body: { error: 'La imagen llegó incompleta o dañada.' } } }, cursoDePrueba(), INFORMACION);
 
     const portada = await screen.findByRole('region', { name: 'Portada del curso' });
     fireEvent.change(within(portada).getByLabelText('Subir portada'), { target: { files: [] } });
@@ -420,7 +492,7 @@ describe('portada', () => {
   });
 
   it('con portada, el botón dice cambiar', async () => {
-    editor({}, cursoDePrueba({ curso: { portada_url: PORTADA } }));
+    editor({}, cursoDePrueba({ curso: { portada_url: PORTADA } }), INFORMACION);
 
     const portada = await screen.findByRole('region', { name: 'Portada del curso' });
     expect(within(portada).getByLabelText('Cambiar portada')).toBeInTheDocument();
@@ -614,7 +686,7 @@ describe('materiales', () => {
     URL.revokeObjectURL = vi.fn();
     const clicks = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Materiales' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Material' }));
     expect(await screen.findByText('Todavía no hay materiales.')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('¿De qué lección?'), { target: { value: '21' } });
@@ -645,7 +717,7 @@ describe('materiales', () => {
   ])('no sube %s', async (_, elegido, mensaje) => {
     const pedidos = editor();
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Materiales' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Material' }));
     await screen.findByText('Todavía no hay materiales.');
     fireEvent.change(screen.getByLabelText('Archivo'), { target: { files: [elegido] } });
     fireEvent.click(screen.getByRole('button', { name: 'Subir material' }));
@@ -657,7 +729,7 @@ describe('materiales', () => {
   it('sin archivo elegido lo pide, y muestra los errores del servidor', async () => {
     editor({ 'POST cursos/admin/materiales.php': { status: 409, body: { error: 'Los materiales del curso no pueden pasar de 200 MB entre todos.' } } });
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'Materiales' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Material' }));
     await screen.findByText('Todavía no hay materiales.');
     fireEvent.click(screen.getByRole('button', { name: 'Subir material' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Elegí un archivo.');
