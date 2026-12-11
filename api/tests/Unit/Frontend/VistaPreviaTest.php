@@ -64,12 +64,12 @@ class VistaPreviaTest extends TestCase
     }
 
     /** Lo que index.php devuelve para esa dirección. */
-    private function vistaPrevia($uri)
+    private function vistaPrevia($uri, $host = 'rezon.ar')
     {
         // Las deprecaciones no cuentan como aviso: PHP 8.5 marca curl_close(),
         // y en producción corre 8.3.
         $comando = [PHP_BINARY, '-d', 'display_errors=stderr', '-d', 'log_errors=0',
-            '-d', 'error_reporting=' . (E_ALL & ~E_DEPRECATED), dirname(__DIR__, 2) . '/Fixtures/vista-previa/correr-index.php', $uri];
+            '-d', 'error_reporting=' . (E_ALL & ~E_DEPRECATED), dirname(__DIR__, 2) . '/Fixtures/vista-previa/correr-index.php', $uri, $host];
         $proceso = proc_open($comando, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['API_URL' => self::$url]);
         $html = stream_get_contents($pipes[1]);
         $errores = stream_get_contents($pipes[2]);
@@ -145,5 +145,113 @@ class VistaPreviaTest extends TestCase
         $html = $this->vistaPrevia('/la-sala');
 
         $this->assertSame('Página la-sala | Rezonar', $this->meta($html, 'og:title'));
+    }
+
+    // ------------------------------------------------ indexación (docs/INDEXACION.md)
+
+    /** El contenido de #root, que el SPA reemplaza al montarse. */
+    private function raiz($html)
+    {
+        $this->assertSame(1, preg_match('#<div id="root">(.*?)</div>\s*(<!--|<script>|</body>)#s', $html, $m), 'no hay #root');
+
+        return $m[1];
+    }
+
+    private function jsonLd($html)
+    {
+        if (!preg_match('#<script type="application/ld\+json">(.*?)</script>#s', $html, $m)) {
+            return null;
+        }
+
+        return json_decode($m[1], true);
+    }
+
+    private function canonical($html)
+    {
+        return preg_match('#<link rel="canonical" href="([^"]*)">#', $html, $m) ? html_entity_decode($m[1]) : null;
+    }
+
+    private function robots($html)
+    {
+        return preg_match('#<meta name="robots" content="([^"]*)">#', $html, $m) ? $m[1] : null;
+    }
+
+    public function testUnEventoTraeJsonLdCanonicalYContenidoEnElHtml()
+    {
+        $html = $this->vistaPrevia('/evento/300?utm_source=wa');
+
+        $this->assertSame('Event', $this->jsonLd($html)['@type']);
+        $this->assertSame('https://rezon.ar/evento/300', $this->canonical($html));
+        $this->assertSame('https://rezon.ar/evento/300', $this->meta($html, 'og:url'));
+        $this->assertSame('<main><h1>El show</h1><p>Una noche</p></main>', $this->raiz($html));
+        $this->assertSame('index, follow', $this->robots($html));
+    }
+
+    /** Lo que cargó quien organiza no puede cerrar el <script> del JSON-LD. */
+    public function testElJsonLdNoPuedeCerrarElScript()
+    {
+        $html = $this->vistaPrevia('/evento/300');
+
+        $this->assertStringNotContainsString('<script>alert(1)', $html);
+        $this->assertSame('El show </script><script>alert(1)</script>', $this->jsonLd($html)['name']);
+    }
+
+    public function testUnaPaginaTraeSuContenidoDentroDeRoot()
+    {
+        $html = $this->vistaPrevia('/la-sala');
+
+        $this->assertSame('<main><h1>Página la-sala</h1></main>', $this->raiz($html));
+        $this->assertSame('Organization', $this->jsonLd($html)['@type']);
+        $this->assertSame('https://rezon.ar/la-sala', $this->canonical($html));
+        $this->assertSame('profile', $this->meta($html, 'og:type'));
+    }
+
+    /** Las pantallas privadas no se buscan como página y piden no ser indexadas. */
+    public function testUnaPantallaPrivadaLlevaNoindexYNoSeBuscaComoPagina()
+    {
+        foreach (['/entrada/ABC123', '/page/12', '/login', '/venta/' . str_repeat('9', 32)] as $uri) {
+            $html = $this->vistaPrevia($uri);
+
+            $this->assertSame('noindex, nofollow', $this->robots($html), $uri);
+            $this->assertNull($this->canonical($html), $uri);
+            $this->assertNull($this->jsonLd($html), $uri);
+            $this->assertSame('', $this->raiz($html), $uri);
+            $this->assertStringNotContainsString('Página', (string) $this->meta($html, 'og:title'), $uri);
+        }
+    }
+
+    public function testLasPantallasPublicasDelSitioNoSeBuscanComoPagina()
+    {
+        $html = $this->vistaPrevia('/precios');
+
+        $this->assertSame('index, follow', $this->robots($html));
+        $this->assertSame('Rezonar - Crea tu Espacio, Comparte Eventos, Conecta', $this->meta($html, 'og:title'));
+        $this->assertSame('https://rezon.ar/precios', $this->canonical($html));
+    }
+
+    public function testUnaPaginaQueNoExisteLlevaNoindex()
+    {
+        $html = $this->vistaPrevia('/no-existe');
+
+        $this->assertSame('noindex, nofollow', $this->robots($html));
+        $this->assertSame('', $this->raiz($html));
+    }
+
+    /** Un 404 que no viene de la API (la API sin desplegar) no puede desindexar una página real. */
+    public function testSiLaApiNoContestaLaPaginaSigueIndexable()
+    {
+        $html = $this->vistaPrevia('/api-rota');
+
+        $this->assertSame('index, follow', $this->robots($html));
+    }
+
+    /** En un dominio propio la raíz es la página, con la canónica de rezon.ar. */
+    public function testElDominioPropioMuestraLaPaginaConLaCanonicaDeRezonar()
+    {
+        $html = $this->vistaPrevia('/', 'www.lasala.com.ar');
+
+        $this->assertSame('<main><h1>La Sala</h1></main>', $this->raiz($html));
+        $this->assertSame('https://rezon.ar/la-sala', $this->canonical($html));
+        $this->assertStringContainsString('window.__PAGINA_DEL_DOMINIO__ = "la-sala";', $html);
     }
 }

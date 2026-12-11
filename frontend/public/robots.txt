@@ -1,0 +1,60 @@
+# robots.txt de Rezonar — docs/INDEXACION.md
+#
+# Lo público se puede leer, indexar y citar: las páginas (/<nombre>), los
+# eventos (/evento/<id>), los productos (/producto/<id>) y las pantallas del
+# sitio. Las cuentas, el administrador, las compras, los accesos con clave y la
+# API no. Los buscadores y los asistentes de IA están nombrados uno por uno
+# para que quede explícito que son bienvenidos; todos siguen las mismas reglas.
+#
+# Las reglas que terminan en $ son exactas: "/login$" no deja afuera una página
+# que se llame /login-de-amigos. La de "?" cubre la misma pantalla con
+# parámetros. El test api/tests/Unit/Frontend/RobotsTest.php controla que
+# cada ruta privada de frontend/src/App.jsx esté cerrada acá.
+
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-User
+User-agent: Claude-SearchBot
+User-agent: anthropic-ai
+User-agent: Google-Extended
+User-agent: Googlebot
+User-agent: Bingbot
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Applebot
+User-agent: Applebot-Extended
+User-agent: *
+Allow: /
+# Las imágenes subidas (afiches, fotos de perfil) sí: son las de og:image.
+Allow: /api/uploads/
+Disallow: /api/
+Disallow: /mcp$
+Disallow: /oauth/
+Disallow: /index.php
+Disallow: /login$
+Disallow: /login?
+Disallow: /register$
+Disallow: /register?
+Disallow: /pages$
+Disallow: /pages?
+Disallow: /my-pages$
+Disallow: /my-pages?
+Disallow: /comisiones$
+Disallow: /comisiones?
+Disallow: /page/
+Disallow: /entrada/
+Disallow: /compra/
+Disallow: /descarga$
+Disallow: /descarga?
+Disallow: /baja-de-mails$
+Disallow: /baja-de-mails?
+Disallow: /puerta$
+Disallow: /puerta?
+Disallow: /venta$
+Disallow: /venta?
+Disallow: /venta/
+Disallow: /subir/
+
+Sitemap: https://rezon.ar/sitemap.xml

@@ -35,21 +35,55 @@ if ($ruta === '/api/public/producto.php') {
     return;
 }
 
-if ($ruta === '/api/public/event.php' && $id === '300') {
-    echo json_encode(['event' => [
-        'id' => 300, 'text' => 'El show', 'description' => 'Una noche', 'image_url' => 'https://img.test/afiche.jpg',
-        'page_title' => 'La Sala',
-    ]]);
-    return;
+/** Una ficha como la que arma IndexacionHandler::ficha. */
+function ficha($titulo, $canonical, array $jsonld, $cuerpo, $slug, $imagen = null, $descripcion = 'De una página') {
+    return ['ficha' => [
+        'titulo' => $titulo, 'descripcion' => $descripcion, 'canonical' => $canonical, 'imagen' => $imagen,
+        'tipo_og' => 'profile', 'jsonld' => $jsonld, 'cuerpo' => $cuerpo, 'slug' => $slug,
+    ]];
 }
 
-// Cualquier página existe: si index.php buscara una página donde no debe, se
-// notaría en el título.
-if ($ruta === '/api/public/page.php') {
-    echo json_encode(['page' => [
-        'title' => 'Página ' . (isset($_GET['slug']) ? $_GET['slug'] : ''), 'description' => 'De una página',
-        'profile_image' => null, 'background_image' => null, 'url_slug' => 'x',
-    ]]);
+if ($ruta === '/api/public/ficha.php') {
+    $slug = isset($_GET['slug']) ? $_GET['slug'] : null;
+
+    if (isset($_GET['evento'])) {
+        if ($_GET['evento'] !== '300') {
+            http_response_code(404);
+            echo json_encode(['error' => 'Evento no encontrado']);
+            return;
+        }
+        echo json_encode(ficha('El show | La Sala', 'https://rezon.ar/evento/300',
+            ['@context' => 'https://schema.org', '@type' => 'Event', 'name' => 'El show </script><script>alert(1)</script>'],
+            '<main><h1>El show</h1><p>Una noche</p></main>', 'la-sala', 'https://img.test/afiche.jpg', 'Una noche'));
+        return;
+    }
+
+    if (isset($_GET['dominio'])) {
+        echo json_encode(ficha('La Sala | Rezonar', 'https://rezon.ar/la-sala', ['@type' => 'Organization'],
+            '<main><h1>La Sala</h1></main>', 'la-sala'));
+        return;
+    }
+
+    // La API respondió que no existe.
+    if ($slug === 'no-existe') {
+        http_response_code(404);
+        echo json_encode(['error' => 'Página no encontrada']);
+        return;
+    }
+
+    // Lo que contesta Apache si la API no está: un 404 que no es de la API.
+    if ($slug === 'api-rota') {
+        http_response_code(404);
+        header('Content-Type: text/html');
+        echo '<html><body>Not Found</body></html>';
+        return;
+    }
+
+    // Cualquier otra página existe: si index.php buscara una página donde no
+    // debe, se notaría en el título.
+    echo json_encode(ficha('Página ' . $slug . ' | Rezonar', 'https://rezon.ar/' . $slug,
+        ['@context' => 'https://schema.org', '@type' => 'Organization', 'name' => 'Página ' . $slug],
+        '<main><h1>Página ' . htmlspecialchars($slug) . '</h1></main>', $slug));
     return;
 }
 
