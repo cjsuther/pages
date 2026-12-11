@@ -3,8 +3,6 @@ header('Content-Type: text/html; charset=UTF-8');
 
 $host = isset($_SERVER['HTTP_HOST']) ? strtolower($_SERVER['HTTP_HOST']) : '';
 $apiUrl = getenv('API_URL') ?: ($host === 'localhost' ? 'http://localhost:8000' : 'https://' . $host);
-$slug = null;
-$pageData = null;
 
 // La página que este dominio propio muestra en su raíz. Se le pasa al SPA para
 // que no tenga que volver a preguntarlo.
@@ -20,27 +18,6 @@ $pathSegments = array_filter(explode('/', $path));
 $hostPelado = preg_replace('/^www\./', '', explode(':', $host)[0]);
 $esDominioPropio = $hostPelado !== '' && $hostPelado !== 'localhost'
     && $hostPelado !== 'rezon.ar' && substr($hostPelado, -strlen('.rezon.ar')) !== '.rezon.ar';
-
-/** Trae un evento de la API. */
-function buscarEvento($apiUrl, $id) {
-    $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $apiUrl . '/api/public/event.php?id=' . urlencode($id));
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-
-    $response = curl_exec($ch);
-    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-
-    if ($httpCode === 200 && $response) {
-        $data = json_decode($response, true);
-        if (isset($data['event'])) {
-            return $data['event'];
-        }
-    }
-
-    return null;
-}
 
 /**
  * Un producto digital de la API, sólo si está en venta: uno oculto, borrado o
@@ -95,10 +72,19 @@ function buscarVentaCompartida($apiUrl, $clave) {
     return null;
 }
 
-/** Trae una página de la API. $clave es 'slug' o 'dominio'. */
-function buscarPagina($apiUrl, $clave, $valor) {
+/**
+ * La ficha de una página o de un evento (api/handlers/IndexacionHandler.php):
+ * título, descripción, canonical, imagen, JSON-LD y el contenido en texto que
+ * va dentro de #root. Es lo que leen los buscadores y los bots de IA, que no
+ * ejecutan JavaScript; el SPA lo reemplaza al montarse (docs/INDEXACION.md).
+ *
+ * Devuelve [ficha o null, no existe]. "No existe" sólo cuando la API lo dijo
+ * con su propio 404 en JSON: un 404 de Apache (la API sin desplegar), un 500
+ * o una demora no pueden marcar una página real como inexistente.
+ */
+function buscarFicha($apiUrl, array $consulta) {
     $ch = curl_init();
-    curl_setopt($ch, CURLOPT_URL, $apiUrl . '/api/public/page.php?' . $clave . '=' . urlencode($valor));
+    curl_setopt($ch, CURLOPT_URL, $apiUrl . '/api/public/ficha.php?' . http_build_query($consulta));
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_TIMEOUT, 5);
 
@@ -106,15 +92,23 @@ function buscarPagina($apiUrl, $clave, $valor) {
     $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
 
-    if ($httpCode === 200 && $response) {
-        $data = json_decode($response, true);
-        if (isset($data['page'])) {
-            return $data['page'];
-        }
+    $data = $response ? json_decode($response, true) : null;
+
+    if ($httpCode === 200 && is_array($data) && isset($data['ficha']) && is_array($data['ficha'])) {
+        return [$data['ficha'], false];
     }
 
-    return null;
+    return [null, $httpCode === 404 && is_array($data) && isset($data['error'])];
 }
+
+/**
+ * Las pantallas del SPA que no son una página pública: van antes de /:slug en
+ * App.jsx. Las privadas (cuentas, compras, accesos con clave) llevan noindex;
+ * el robots.txt además les cierra el paso a los bots que lo respetan.
+ */
+$pantallasPublicas = ['artistas', 'asistentes', 'precios'];
+$pantallasPrivadas = ['login', 'register', 'pages', 'my-pages', 'comisiones', 'page', 'entrada', 'compra',
+    'descarga', 'baja-de-mails', 'puerta', 'venta', 'oauth', 'subir', 'mcp', 'index.php'];
 
 // Compartir un evento tiene que mostrar el evento, no la marca. Sin esto
 // /evento/345 tomaba el "345" como si fuera el nombre de una página, no
@@ -123,16 +117,18 @@ function buscarPagina($apiUrl, $clave, $valor) {
 // array_values porque array_filter conserva las claves originales: sin eso los
 // índices no empiezan en cero y la comparación de abajo nunca da.
 $segmentos = array_values($pathSegments);
-$evento = null;
 $venta = null;
 $producto = null;
+$ficha = null;
+$noExiste = false;
+$esPrivada = isset($segmentos[0]) && in_array($segmentos[0], $pantallasPrivadas, true);
 // /producto/<id> se resuelve acá aunque el producto no esté en venta: si no,
 // "producto" caería abajo como slug de página. Sin producto queda la vista
 // previa genérica.
 $esLinkDeProducto = count($segmentos) === 2 && $segmentos[0] === 'producto' && ctype_digit($segmentos[1]);
 
 if (count($segmentos) === 2 && $segmentos[0] === 'evento' && ctype_digit($segmentos[1])) {
-    $evento = buscarEvento($apiUrl, $segmentos[1]);
+    list($ficha, $noExiste) = buscarFicha($apiUrl, ['evento' => $segmentos[1]]);
 }
 
 // /producto/<id>: el link que el organizador comparte de un producto digital.
@@ -145,25 +141,20 @@ if (count($segmentos) === 2 && $segmentos[0] === 'venta' && preg_match('/^[a-f0-
     $venta = buscarVentaCompartida($apiUrl, $segmentos[1]);
 }
 
-if ($venta || $evento || $esLinkDeProducto) {
-    // El evento y el producto ya traen todo: no hace falta buscar la página.
-} elseif ($esDominioPropio && count($pathSegments) === 0) {
-    $pageData = buscarPagina($apiUrl, 'dominio', $hostPelado);
+if ($venta || $ficha || $noExiste || $esLinkDeProducto) {
+    // Ya se sabe qué mostrar: no hace falta buscar una página.
+} elseif ($esDominioPropio && count($segmentos) === 0) {
+    list($ficha, $noExiste) = buscarFicha($apiUrl, ['dominio' => $hostPelado]);
 
-    if ($pageData && isset($pageData['url_slug'])) {
-        $slugDelDominio = $pageData['url_slug'];
+    if ($ficha && isset($ficha['slug'])) {
+        $slugDelDominio = $ficha['slug'];
     }
-} else {
-    if (count($pathSegments) > 0) {
-        $potentialSlug = end($pathSegments);
-        if ($potentialSlug && !strpos($potentialSlug, '.') && $potentialSlug !== 'index.php') {
-            $slug = $potentialSlug;
-        }
-    }
-
-    if ($slug) {
-        $pageData = buscarPagina($apiUrl, 'slug', $slug);
-    }
+} elseif (count($segmentos) === 1 && !$esPrivada && !in_array($segmentos[0], $pantallasPublicas, true)
+    && strpos($segmentos[0], '.') === false) {
+    // /<slug>: una página pública. Sólo con un segmento: /page/12 o
+    // /entrada/ABC no son páginas, y antes se buscaba "12" o "ABC" como slug.
+    $slug = rawurldecode($segmentos[0]);
+    list($ficha, $noExiste) = buscarFicha($apiUrl, ['slug' => $slug]);
 }
 
 /** Una línea: en un meta tag los saltos y los espacios de más no aportan. */
@@ -193,13 +184,10 @@ if ($venta) {
     $partes = array_filter([$cuando, unaLinea($venta['event_address'])]);
     $description = htmlspecialchars($partes ? 'Cómo viene la venta · ' . implode(' · ', $partes) : 'Cómo viene la venta de entradas.');
     $ogImage = !empty($venta['image_url']) ? htmlspecialchars($venta['image_url']) : '';
-} elseif ($evento) {
-    $title = htmlspecialchars(unaLinea($evento['text']))
-        . (!empty($evento['page_title']) ? ' | ' . htmlspecialchars(unaLinea($evento['page_title'])) : ' | Rezonar');
-    $description = !empty($evento['description'])
-        ? htmlspecialchars(unaLinea($evento['description']))
-        : 'Mirá los detalles y reservá tu lugar.';
-    $ogImage = !empty($evento['image_url']) ? htmlspecialchars($evento['image_url']) : '';
+} elseif ($ficha) {
+    $title = htmlspecialchars($ficha['titulo']);
+    $description = htmlspecialchars($ficha['descripcion']);
+    $ogImage = !empty($ficha['imagen']) ? htmlspecialchars($ficha['imagen']) : '';
 } elseif ($producto) {
     $title = htmlspecialchars(unaLinea($producto['text']))
         . (!empty($producto['page_title']) ? ' | ' . htmlspecialchars(unaLinea($producto['page_title'])) : ' | Rezonar');
@@ -214,15 +202,19 @@ if ($venta) {
     $description = htmlspecialchars($descripcion !== '' ? $descripcion : $textoPrecio);
     $ogImage = !empty($producto['image_url']) ? htmlspecialchars($producto['image_url']) : '';
 } else {
-$title = $pageData ? htmlspecialchars($pageData['title']) . ' | Rezonar' : 'Rezonar - Crea tu Espacio, Comparte Eventos, Conecta';
-$description = $pageData && $pageData['description']
-    ? htmlspecialchars($pageData['description'])
-    : 'Rezonar te permite centralizar tus enlaces, compartir eventos con ubicación en mapa y conectar con tu comunidad. Crea tu página personalizada gratis.';
-$ogImage = $pageData && ($pageData['profile_image'] || $pageData['background_image'])
-    ? htmlspecialchars($pageData['profile_image'] ?: $pageData['background_image'])
-    : '';
+    $title = 'Rezonar - Crea tu Espacio, Comparte Eventos, Conecta';
+    $description = 'Rezonar te permite centralizar tus enlaces, compartir eventos con ubicación en mapa y conectar con tu comunidad. Crea tu página personalizada gratis.';
+    $ogImage = '';
 }
-$currentUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http') . '://' . $_SERVER['HTTP_HOST'] . $_SERVER['REQUEST_URI'];
+
+// Lo privado y lo que no existe no se indexa. El resto sí, con la dirección
+// canónica de la ficha: la de rezon.ar aunque hayan entrado por un dominio
+// propio, para que la misma página no compita consigo misma.
+$robots = ($esPrivada || $noExiste) ? 'noindex, nofollow' : 'index, follow';
+// Sin la consulta (?utm_source=…): la misma pantalla con otros parámetros no
+// es otra pantalla. Siempre https, que es como se sirve todo el sitio.
+$currentUrl = ($host === 'localhost' || strpos($host, 'localhost:') === 0 ? 'http' : 'https') . '://' . $host . (string) $path;
+$canonical = $ficha && !empty($ficha['canonical']) ? $ficha['canonical'] : $currentUrl;
 
 $manifestPath = __DIR__ . '/.vite/manifest.json';
 $cssFile = '';
@@ -248,10 +240,10 @@ if (file_exists($manifestPath)) {
   <meta name="description" content="<?php echo $description; ?>">
   <meta name="keywords" content="páginas personales, enlaces, eventos, mapa, comunidad, linktree, agenda cultural">
 
-  <meta property="og:type" content="<?php echo $pageData ? 'profile' : 'website'; ?>">
+  <meta property="og:type" content="<?php echo $ficha && !empty($ficha['tipo_og']) ? htmlspecialchars($ficha['tipo_og']) : 'website'; ?>">
   <meta property="og:title" content="<?php echo $title; ?>">
   <meta property="og:description" content="<?php echo $description; ?>">
-  <meta property="og:url" content="<?php echo htmlspecialchars($currentUrl); ?>">
+  <meta property="og:url" content="<?php echo htmlspecialchars($canonical); ?>">
   <meta property="og:site_name" content="Rezonar">
   <?php if ($ogImage): ?>
   <meta property="og:image" content="<?php echo $ogImage; ?>">
@@ -275,9 +267,16 @@ if (file_exists($manifestPath)) {
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#000000">
 
-  <meta name="robots" content="index, follow">
+  <meta name="robots" content="<?php echo $robots; ?>">
   <meta name="author" content="Rezonar">
-  <link rel="canonical" href="<?php echo htmlspecialchars($currentUrl); ?>">
+  <?php if (!$esPrivada && !$noExiste): ?>
+  <link rel="canonical" href="<?php echo htmlspecialchars($canonical); ?>">
+  <?php endif; ?>
+  <?php if ($ficha && !empty($ficha['jsonld']) && is_array($ficha['jsonld'])): ?>
+  <!-- schema.org: Event / Organization, para buscadores y asistentes de IA. -->
+  <script type="application/ld+json"><?php echo json_encode($ficha['jsonld'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?></script>
+  <?php endif; ?>
+  <link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt">
 
   <!-- Google Analytics lo carga la aplicación, en utils/analytics.js: la
        propiedad se declara una sola vez, en VITE_GA_MEASUREMENT_ID. Acá estaba
@@ -294,7 +293,10 @@ if (file_exists($manifestPath)) {
   <?php endif; ?>
 </head>
 <body>
-  <div id="root"></div>
+  <!-- El contenido de la página en texto, para quien no ejecuta JavaScript
+       (buscadores, bots de IA). Viene armado y escapado por la API
+       (api/lib/FichaHtml.php); React lo reemplaza al montarse. -->
+  <div id="root"><?php echo $ficha && isset($ficha['cuerpo']) ? $ficha['cuerpo'] : ''; ?></div>
   <?php if ($slugDelDominio): ?>
   <!-- Este dominio propio muestra esta página en su raíz. Va acá para que el
        SPA no repita la consulta que index.php ya hizo. -->
