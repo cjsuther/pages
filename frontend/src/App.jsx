@@ -7,7 +7,7 @@ import ParaArtistas from './pages/ParaArtistas';
 import ParaAsistentes from './pages/ParaAsistentes';
 import Comisiones from './pages/Comisiones';
 import Precios from './pages/Precios';
-import Login from './pages/Login';
+import Login, { SinSesion } from './pages/Login';
 import Register from './pages/Register';
 import Pages from './pages/Pages';
 import MyPages from './pages/MyPages';
@@ -111,8 +111,9 @@ function App() {
             <Route path="/artistas" element={<ParaArtistas />} />
             <Route path="/asistentes" element={<ParaAsistentes />} />
             <Route path="/precios" element={<Precios />} />
-            <Route path="/login" element={!token ? <Login /> : <Navigate to="/" />} />
-            <Route path="/register" element={!token ? <Register /> : <Navigate to="/" />} />
+            {/* Con sesión, al destino anotado antes de entrar (o a la raíz). */}
+            <Route path="/login" element={<SinSesion><Login /></SinSesion>} />
+            <Route path="/register" element={<SinSesion><Register /></SinSesion>} />
             <Route path="/pages" element={token ? <Pages /> : <Navigate to="/login" />} />
             <Route path="/my-pages" element={token ? <MyPages /> : <Navigate to="/login" />} />
             {/* El reporte de la plataforma. Quién puede verlo lo decide el

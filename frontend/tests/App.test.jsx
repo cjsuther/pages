@@ -1,7 +1,8 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import App from '../src/App';
+import { DESTINO } from '../src/pages/Login';
 import { mockFetch, cuerpoDe, llamadaA } from './helpers/api';
 
 describe('App', () => {
@@ -226,6 +227,20 @@ describe('App', () => {
       expect(screen.getByText('Carcajada')).toBeInTheDocument();
     });
 
+    it('después de entrar vuelve a la pantalla que pedía sesión', async () => {
+      // En los tests el subdominio se simula con ?carcajada: el destino lo lleva.
+      sessionStorage.setItem(DESTINO, '/shows?carcajada');
+      const usuario = { id: 9, email: 'ana@test.local' };
+      window.history.pushState({}, '', `/login?carcajada&token=tok&user=${encodeURIComponent(JSON.stringify(usuario))}`);
+
+      render(<App />);
+
+      await waitFor(() => {
+        expect(window.location.pathname + window.location.search).toBe('/shows?carcajada');
+      });
+      expect(sessionStorage.getItem(DESTINO)).toBeNull();
+    });
+
     it('una ruta desconocida vuelve a la portada', async () => {
       window.history.pushState({}, '', '/no-existe?carcajada');
 
@@ -269,6 +284,92 @@ describe('App', () => {
       await waitFor(() => {
         expect(window.location.pathname).toBe('/');
       });
+    });
+  });
+
+  /**
+   * Comprar un curso sin cuenta: se anota adónde volver, se entra (Google,
+   * Apple o email) y se tiene que volver ahí, no a la home. El cambio de ruta
+   * del router va en una transición y el token no: la guarda de /login veía
+   * el token primero y mandaba a la raíz, pisando el destino.
+   */
+  describe('vuelta tras entrar', () => {
+    const usuario = { id: 9, email: 'ana@test.local' };
+    const vueltaDeOAuth = `/login?token=tok&user=${encodeURIComponent(JSON.stringify(usuario))}`;
+
+    beforeEach(() => {
+      sessionStorage.clear();
+      mockFetch({
+        'public/producto.php': { producto: { id: 5, text: 'Guitarra', precio: 100, tipo: 'curso', page_slug: 'sala' } },
+        'notifications/index.php': { notifications: [], unread_count: 0 },
+        'users/location.php': { latitude: null, longitude: null },
+        'users/profile.php': {},
+      });
+    });
+
+    it('vuelve al destino anotado después de entrar con Google o Apple', async () => {
+      sessionStorage.setItem(DESTINO, '/producto/5?comprar=1');
+      window.history.pushState({}, '', vueltaDeOAuth);
+
+      render(<App />);
+
+      await waitFor(() => {
+        expect(window.location.pathname + window.location.search).toBe('/producto/5?comprar=1');
+      });
+      // Y se queda ahí: nada lo rebota después.
+      await new Promise((r) => { setTimeout(r, 50); });
+      expect(window.location.pathname).toBe('/producto/5');
+      expect(sessionStorage.getItem(DESTINO)).toBeNull();
+    });
+
+    it('vuelve al pedido de autorización del SSO de cursos', async () => {
+      sessionStorage.setItem(DESTINO, '/oauth/authorize?client_id=cursos&state=x');
+      window.history.pushState({}, '', vueltaDeOAuth);
+
+      render(<App />);
+
+      await waitFor(() => {
+        expect(window.location.pathname).toBe('/oauth/authorize');
+      });
+      expect(window.location.search).toBe('?client_id=cursos&state=x');
+    });
+
+    it('no sigue un destino externo anotado', async () => {
+      sessionStorage.setItem(DESTINO, '//evil.example/robar');
+      window.history.pushState({}, '', vueltaDeOAuth);
+
+      render(<App />);
+
+      await waitFor(() => {
+        expect(localStorage.getItem('token')).toBe('tok');
+      });
+      await waitFor(() => {
+        expect(window.location.pathname).toBe('/');
+      });
+    });
+
+    it('vuelve al destino después de crear la cuenta con email', async () => {
+      sessionStorage.setItem(DESTINO, '/producto/5?comprar=1');
+      mockFetch({
+        'auth/register.php': { status: 201, body: { token: 'tok-nuevo', user: { id: 10, email: 'nueva@test.local' } } },
+        'public/producto.php': { producto: { id: 5, text: 'Guitarra', precio: 100, tipo: 'curso', page_slug: 'sala' } },
+        'notifications/index.php': { notifications: [], unread_count: 0 },
+        'users/location.php': { latitude: null, longitude: null },
+        'users/profile.php': {},
+      });
+      window.history.pushState({}, '', '/register');
+
+      render(<App />);
+
+      fireEvent.change(await screen.findByLabelText('Email'), { target: { value: 'nueva@test.local' } });
+      fireEvent.change(screen.getByLabelText('Contraseña'), { target: { value: 'secreta1' } });
+      fireEvent.change(screen.getByLabelText('Repetí la contraseña'), { target: { value: 'secreta1' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Crear cuenta' }));
+
+      await waitFor(() => {
+        expect(window.location.pathname + window.location.search).toBe('/producto/5?comprar=1');
+      });
+      expect(localStorage.getItem('token')).toBe('tok-nuevo');
     });
   });
 

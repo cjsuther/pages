@@ -1,5 +1,5 @@
 import React, { useState, useContext, useEffect } from 'react';
-import { useNavigate, useSearchParams, Link } from 'react-router';
+import { Navigate, useSearchParams, Link } from 'react-router';
 import { AuthContext } from '../App';
 import { Helmet } from 'react-helmet-async';
 import { PieDePagina } from '../components/Marco';
@@ -22,17 +22,55 @@ export function destinoSeguro(destino) {
   return typeof destino === 'string' && /^\/[^/\\]/.test(destino) ? destino : '/';
 }
 
-/** Lee el destino anotado y lo borra: sirve una sola vez. */
-export function destinoPendiente() {
-  const anotado = sessionStorage.getItem(DESTINO);
-  sessionStorage.removeItem(DESTINO);
+function leerDestino() {
+  try {
+    return sessionStorage.getItem(DESTINO);
+  } catch (e) {
+    return null;
+  }
+}
 
-  return destinoSeguro(anotado);
+function borrarDestino() {
+  try {
+    sessionStorage.removeItem(DESTINO);
+  } catch (e) {
+    // Sin sessionStorage no hay nada anotado.
+  }
+}
+
+/**
+ * Lleva al destino anotado, una sola vez. Se lee al montar y se borra en un
+ * efecto, así StrictMode (que monta dos veces) no lo pierde.
+ */
+function IrAlDestino() {
+  const [destino] = useState(() => destinoSeguro(leerDestino()));
+
+  useEffect(() => {
+    borrarDestino();
+  }, []);
+
+  return <Navigate to={destino} replace />;
+}
+
+/**
+ * Las pantallas para entrar (login, alta) sólo sin sesión. Con sesión se va
+ * al destino anotado —la compra que se estaba por hacer, el pedido de
+ * autorización del SSO de cursos— o a la raíz.
+ *
+ * Es el único que navega después de entrar. Antes lo hacía también el login,
+ * y perdía: el router cambia de ruta dentro de una transición y el token se
+ * guarda sin ella, así que esta guarda veía el token con la ruta todavía en
+ * /login y mandaba a la raíz, pisando el destino. Pasaba al entrar con Google
+ * o con Apple y al crear la cuenta con email, con cuenta nueva o existente.
+ */
+export function SinSesion({ children }) {
+  const { token } = useContext(AuthContext);
+
+  return token ? <IrAlDestino /> : children;
 }
 
 function Login() {
   const { login, apiUrl } = useContext(AuthContext);
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [error, setError] = useState('');
 
@@ -44,16 +82,16 @@ function Login() {
     if (token && userParam) {
       try {
         const user = JSON.parse(decodeURIComponent(userParam));
+        // Adónde seguir lo decide SinSesion, que envuelve esta pantalla.
         login(token, user);
         trackEvent.userLogin('oauth');
-        navigate(destinoPendiente());
       } catch (err) {
         setError('Error al procesar el inicio de sesión');
       }
     } else if (errorParam) {
       setError('Error en autenticación: ' + errorParam);
     }
-  }, [searchParams, login, navigate]);
+  }, [searchParams, login]);
 
   const handleGoogleLogin = () => {
     trackEvent.event('login_attempt', { method: 'google' });

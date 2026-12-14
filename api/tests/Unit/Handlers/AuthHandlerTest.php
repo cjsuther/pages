@@ -699,6 +699,110 @@ class AuthHandlerTest extends HandlerTestCase
         $this->assertStringStartsWith(FRONTEND_URL . '/login', $vuelta->redirectUrl);
     }
 
+    /**
+     * Comprar un curso sin cuenta: la vuelta del callback cae en el mismo
+     * origen donde se empezó (ahí quedó anotado, en sessionStorage, el curso
+     * que se estaba por comprar), con la sesión, sea la cuenta nueva o no.
+     */
+    public function testUnaCuentaNuevaVuelveAlOrigenConLaSesion()
+    {
+        $this->db->onInsert('INSERT INTO users', 15);
+        $this->db->onSelect('SELECT * FROM users WHERE id = ?', [[
+            'id' => 15, 'email' => 'nueva@b.com', 'name' => 'Ana Google', 'avatar_url' => 'https://foto',
+        ]]);
+
+        $vuelta = $this->entrarConGoogleDesde('https://www.' . parse_url(FRONTEND_URL, PHP_URL_HOST));
+
+        $this->assertSame(1, $this->db->countCalls('INSERT INTO users'), 'crea la cuenta');
+        $this->assertStringStartsWith('https://www.' . parse_url(FRONTEND_URL, PHP_URL_HOST) . '/login?token=', $vuelta->redirectUrl);
+        parse_str(parse_url($vuelta->redirectUrl, PHP_URL_QUERY), $params);
+        $this->assertSame(15, JWT::decode($params['token'], JWT_SECRET)['user_id']);
+    }
+
+    public function testUnaCuentaExistenteVuelveAlOrigenConLaSesion()
+    {
+        $this->usuarioGoogleYaVinculado();
+
+        $vuelta = $this->entrarConGoogleDesde('https://www.' . parse_url(FRONTEND_URL, PHP_URL_HOST));
+
+        $this->assertSame(0, $this->db->countCalls('INSERT INTO users'));
+        $this->assertStringStartsWith('https://www.' . parse_url(FRONTEND_URL, PHP_URL_HOST) . '/login?token=', $vuelta->redirectUrl);
+        parse_str(parse_url($vuelta->redirectUrl, PHP_URL_QUERY), $params);
+        $this->assertSame(7, JWT::decode($params['token'], JWT_SECRET)['user_id']);
+    }
+
+    /** Con Apple, que vuelve por POST, pasa lo mismo. */
+    public function testConAppleTambienVuelveAlOrigen()
+    {
+        $this->db->onInsert('INSERT INTO users', 16);
+        $this->db->onSelect('SELECT * FROM users WHERE id = ?', [['id' => 16, 'email' => 'a@privaterelay.appleid.com']]);
+        $origen = 'https://www.' . parse_url(FRONTEND_URL, PHP_URL_HOST);
+
+        $ida = AuthHandler::appleLogin($this->db, new Request('GET', [], ['volver' => $origen]));
+        parse_str(parse_url($ida->redirectUrl, PHP_URL_QUERY), $parametros);
+        $vuelta = AuthHandler::appleCallback(
+            $this->db,
+            $this->formPost(['code' => 'abc', 'state' => $parametros['state']]),
+            $this->appleFeliz()
+        );
+
+        $this->assertStringStartsWith($origen . '/login?token=', $vuelta->redirectUrl);
+    }
+
+    /**
+     * Sólo el sitio y sus subdominios, por https. El camino (el curso, la
+     * compra) no viaja: queda en el navegador, donde no se puede falsificar
+     * para mandar a otro.
+     *
+     * @dataProvider origenesAjenos
+     */
+    public function testUnOrigenAjenoNoViaja($origen)
+    {
+        $ida = AuthHandler::googleLogin($this->db, new Request('GET', [], ['volver' => $origen]));
+
+        parse_str(parse_url($ida->redirectUrl, PHP_URL_QUERY), $parametros);
+
+        $this->assertSame('', $parametros['state']);
+    }
+
+    public function origenesAjenos()
+    {
+        $nuestro = parse_url(FRONTEND_URL, PHP_URL_HOST);
+
+        return [
+            'otro sitio'                 => ['https://sitio-ajeno.com'],
+            'termina parecido'           => ['https://malo' . $nuestro],
+            'nuestro como subdominio'    => ['https://' . $nuestro . '.sitio-ajeno.com'],
+            'sin https'                  => ['http://' . $nuestro],
+            'javascript'                 => ['javascript:alert(1)'],
+            'usuario@ en la autoridad'   => ['https://' . $nuestro . '@sitio-ajeno.com'],
+            'protocolo relativo ajeno'   => ['//sitio-ajeno.com'],
+        ];
+    }
+
+    /** El camino que venga pegado al origen se descarta: se vuelve a /login del origen. */
+    public function testElCaminoDelOrigenNoViaja()
+    {
+        $this->usuarioGoogleYaVinculado();
+        $nuestro = parse_url(FRONTEND_URL, PHP_URL_HOST);
+
+        $vuelta = $this->entrarConGoogleDesde('https://' . $nuestro . '/producto/5?x=//sitio-ajeno.com');
+
+        $this->assertStringStartsWith('https://' . $nuestro . '/login?token=', $vuelta->redirectUrl);
+    }
+
+    private function entrarConGoogleDesde($origen)
+    {
+        $ida = AuthHandler::googleLogin($this->db, new Request('GET', [], ['volver' => $origen]));
+        parse_str(parse_url($ida->redirectUrl, PHP_URL_QUERY), $parametros);
+
+        return AuthHandler::googleCallback(
+            $this->db,
+            new Request('GET', [], ['code' => 'abc', 'state' => $parametros['state']]),
+            $this->googleFeliz()
+        );
+    }
+
     /** Quien entra desde el sitio de siempre sigue volviendo al sitio de siempre. */
     public function testSinOrigenVuelveAlSitio()
     {

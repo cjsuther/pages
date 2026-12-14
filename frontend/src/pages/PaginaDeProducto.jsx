@@ -1,14 +1,14 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { useParams, Link } from 'react-router';
+import { useParams, useSearchParams, Link } from 'react-router';
 import { ArrowLeft } from 'lucide-react';
 import { AuthContext } from '../App';
-import ComprarProducto from '../components/ComprarProducto';
+import ComprarProducto, { COMPRAR } from '../components/ComprarProducto';
 import FondoDeLaCaja from '../components/FondoDeLaCaja';
 import RezonarBadge from '../components/RezonarBadge';
 import Sugerencias from '../components/Sugerencias';
 import { Producto } from '../components/DetalleProducto';
 import { paleta } from '../utils/colores';
-import { MENSAJE_NO_DISPONIBLE } from '../utils/productos';
+import { MENSAJE_NO_DISPONIBLE, esFisico } from '../utils/productos';
 import { CLASES_ALREDEDOR, CLASES_CAJA, estiloDeAlrededor, estiloDeCaja } from '../utils/plantillas';
 
 /**
@@ -32,6 +32,23 @@ function PaginaDeProducto() {
   const [comprando, setComprando] = useState(false);
   // Las opciones de un físico que ya se eligieron antes de tocar Comprar.
   const [seleccion, setSeleccion] = useState({});
+  // ?comprar=1: se vuelve de entrar para comprar (o se viene del botón de
+  // compra de cursos.rezon.ar) y se sigue directo a la compra.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const abrirCompra = searchParams.get(COMPRAR) === '1';
+
+  useEffect(() => {
+    if (!abrirCompra || !producto) return;
+
+    // Un físico agotado no se puede comprar: tampoco se abre solo.
+    if (!(esFisico(producto) && producto.agotado)) setComprando(true);
+    // Se saca de la dirección: recargar o compartir el link no la reabre.
+    setSearchParams((previos) => {
+      const siguientes = new URLSearchParams(previos);
+      siguientes.delete(COMPRAR);
+      return siguientes;
+    }, { replace: true });
+  }, [abrirCompra, producto, setSearchParams]);
 
   useEffect(() => {
     let vigente = true;
