@@ -559,7 +559,7 @@ class CursosTest extends IntegracionTestCase
         // Sin comprar: ni los del curso ni los de la clase de muestra, y sí dónde comprarlo.
         $sin = CursosHandler::curso($this->db, $this->enCursos($token, 'GET', ['slug' => $curso['slug']]));
         $this->assertSame([], $sin->body['materiales']);
-        $this->assertSame(['precio' => 10000.0, 'url' => 'https://frontend.test/producto/' . $curso['link_id']], $sin->body['compra']);
+        $this->assertSame(['precio' => 10000.0, 'url' => 'https://frontend.test/producto/' . $curso['link_id'] . '?comprar=1'], $sin->body['compra']);
         $muestra = CursosHandler::leccion($this->db, $this->enCursos($token, 'GET', ['id' => $curso['muestra']]));
         $this->assertSame([], $muestra->body['leccion']['materiales']);
 

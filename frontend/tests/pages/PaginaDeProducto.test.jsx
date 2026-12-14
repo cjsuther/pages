@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { useLocation } from 'react-router';
 import PaginaDeProducto from '../../src/pages/PaginaDeProducto';
 import { renderConProviders, API_URL } from '../helpers/render';
 import { mockFetch, llamadaA, cuerpoDe } from '../helpers/api';
@@ -148,6 +149,56 @@ describe('PaginaDeProducto', () => {
       expect(await screen.findByText('Te mandamos el link a tu email')).toBeInTheDocument();
       expect(window.location.href).toBe('');
       expect(cuerpoDe(llamadaA(llamadas, 'comprar-producto.php')).link_id).toBe(400);
+    });
+  });
+
+  /**
+   * ?comprar=1: se vuelve de entrar para comprar un curso (o se viene del
+   * botón de compra de cursos.rezon.ar) y se sigue directo a la compra.
+   */
+  describe('volver a la compra', () => {
+    function Ubicacion() {
+      const { pathname, search } = useLocation();
+      return <p data-testid="ubicacion">{pathname + search}</p>;
+    }
+
+    const abrir = (ruta) => renderConProviders(<><PaginaDeProducto /><Ubicacion /></>, {
+      route: ruta,
+      path: '/producto/:id',
+    });
+
+    beforeEach(() => {
+      localStorage.clear();
+    });
+
+    it('con ?comprar=1 abre la compra del curso sola, ya con la sesión', async () => {
+      localStorage.setItem('token', 'jwt-de-ana');
+      mockFetch({ 'public/producto.php': { producto: producto({ tipo: 'curso', precio: 10000 }) } });
+
+      abrir('/producto/400?comprar=1');
+
+      expect(await screen.findByLabelText('NOMBRE Y APELLIDO')).toBeInTheDocument();
+      expect(screen.queryByLabelText('EMAIL')).not.toBeInTheDocument();
+      // Se saca de la dirección: recargar no la vuelve a abrir.
+      await waitFor(() => expect(screen.getByTestId('ubicacion')).toHaveTextContent(/^\/producto\/400$/));
+    });
+
+    it('sin el parámetro no abre nada hasta tocar Comprar', async () => {
+      mockFetch({ 'public/producto.php': { producto: producto() } });
+
+      abrir('/producto/400');
+
+      await screen.findByRole('button', { name: 'Comprar' });
+      expect(screen.queryByLabelText('NOMBRE Y APELLIDO')).not.toBeInTheDocument();
+    });
+
+    it('un físico agotado no se abre aunque venga el parámetro', async () => {
+      mockFetch({ 'public/producto.php': { producto: producto({ tipo: 'fisico', agotado: true }) } });
+
+      abrir('/producto/400?comprar=1');
+
+      await screen.findByRole('heading', { level: 1, name: 'Guía de viaje' });
+      expect(screen.queryByLabelText('NOMBRE Y APELLIDO')).not.toBeInTheDocument();
     });
   });
 

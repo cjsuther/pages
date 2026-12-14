@@ -414,7 +414,9 @@ class CursosHandler
 
         return [
             'precio' => round((float) $fila['precio'], 2),
-            'url'    => rtrim(FRONTEND_URL, '/') . '/producto/' . (int) $fila['link_id'],
+            // ?comprar=1 abre la compra al llegar: quien tocó "Comprar" en
+            // cursos.rezon.ar sigue directo al pago, sin volver a tocarlo.
+            'url'    => rtrim(FRONTEND_URL, '/') . '/producto/' . (int) $fila['link_id'] . '?comprar=1',
         ];
     }
 

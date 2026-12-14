@@ -1,5 +1,5 @@
 import React, { useState, useContext, useEffect } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { AuthContext } from '../App';
 import { Helmet } from 'react-helmet-async';
 import { PieDePagina } from '../components/Marco';
@@ -7,7 +7,6 @@ import { trackEvent } from '../utils/analytics';
 
 function Register() {
   const { login, apiUrl } = useContext(AuthContext);
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -23,16 +22,16 @@ function Register() {
     if (token && userParam) {
       try {
         const user = JSON.parse(decodeURIComponent(userParam));
+        // Adónde seguir lo decide SinSesion (el destino anotado, o la raíz).
         login(token, user);
         trackEvent.userRegister('oauth');
-        navigate('/dashboard');
       } catch (err) {
         setError('Error al procesar el registro');
       }
     } else if (errorParam) {
       setError('Error en autenticación: ' + errorParam);
     }
-  }, [searchParams, login, navigate]);
+  }, [searchParams, login]);
 
   const handleGoogleLogin = () => {
     trackEvent.event('register_attempt', { method: 'google' });
@@ -73,6 +72,8 @@ function Register() {
         throw new Error(data.error || 'Error al registrarse');
       }
 
+      // Con el token, SinSesion lleva al destino anotado (p. ej. la compra
+      // del curso que se estaba por hacer) o a la raíz.
       login(data.token, data.user);
       trackEvent.userRegister('email');
     } catch (err) {

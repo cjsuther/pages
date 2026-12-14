@@ -14,6 +14,9 @@ import { textoSobre } from '../utils/colores';
 import useBloqueoDeScroll from '../hooks/useBloqueoDeScroll';
 import { DESTINO } from '../pages/Login';
 
+/** El parámetro de /producto/:id que abre la compra al llegar. */
+export const COMPRAR = 'comprar';
+
 /**
  * Formulario para pedir un producto: nombre, email y teléfono.
  *
@@ -409,11 +412,18 @@ function ComprarProducto({ producto, apiUrl, color = '#3B82F6', seleccionInicial
 
 /**
  * Un curso es de una cuenta: sin sesión, primero hay que entrar. Se anota
- * esta página para volver después del login (también si se entra con Google).
+ * adónde volver después del login, con cualquier método y con cuenta nueva o
+ * existente: la página del producto con la compra abierta, así se sigue
+ * directo al pago. Es la misma vuelta se haya empezado en la página del
+ * organizador, en /producto/:id o desde cursos.rezon.ar.
  */
+export function destinoDeCompra(producto) {
+  return `/producto/${encodeURIComponent(producto.id)}?${COMPRAR}=1`;
+}
+
 function EntrarParaComprar({ producto, colorDelBoton }) {
   const entrar = () => {
-    sessionStorage.setItem(DESTINO, window.location.pathname);
+    sessionStorage.setItem(DESTINO, destinoDeCompra(producto));
     window.location.href = '/login';
   };
 

@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { Routes, Route, Link, Navigate, useLocation } from 'react-router';
 import { LogOut } from 'lucide-react';
 import { AuthContext } from '../App';
-import Login, { DESTINO } from '../pages/Login';
+import Login, { DESTINO, SinSesion } from '../pages/Login';
 import Alta from './Alta';
 import Hoy from './Hoy';
 import Shows from './Shows';
@@ -22,7 +22,7 @@ function RutasCarcajada({ apiUrl }) {
     <Routes>
       <Route path="/hoy" element={<Hoy apiUrl={apiUrl} />} />
       <Route path="/fecha/:id" element={<Hoy apiUrl={apiUrl} />} />
-      <Route path="/login" element={<ConMarco><Login /></ConMarco>} />
+      <Route path="/login" element={<SinSesion><ConMarco><Login /></ConMarco></SinSesion>} />
       <Route path="/" element={<ConMarco><ConSesion><Alta /></ConSesion></ConMarco>} />
       <Route path="/shows" element={<ConMarco><ConSesion><Shows /></ConSesion></ConMarco>} />
       <Route path="/shows/:id" element={<ConMarco><ConSesion><Show /></ConSesion></ConMarco>} />

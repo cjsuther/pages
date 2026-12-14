@@ -27,6 +27,8 @@ describe('Comprar un curso', () => {
     window.sessionStorage.clear();
   });
 
+  // Se vuelve a la página del producto con la compra abierta, aunque se haya
+  // empezado en la página del organizador: así se sigue directo al pago.
   it('sin sesión pide entrar y anota a dónde volver', () => {
     const { llamadas } = mockFetch({});
     montar();
@@ -34,7 +36,7 @@ describe('Comprar un curso', () => {
     expect(screen.queryByLabelText('NOMBRE Y APELLIDO')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Iniciar sesión/ }));
 
-    expect(window.sessionStorage.getItem(DESTINO)).toBe('/la-sala');
+    expect(window.sessionStorage.getItem(DESTINO)).toBe('/producto/700?comprar=1');
     expect(window.location.href).toBe('/login');
     expect(llamadas).toHaveLength(0);
   });

@@ -98,6 +98,31 @@ describe('entrar al editor', () => {
     await waitFor(() => expect(ir).toHaveBeenCalled());
   });
 
+  // Quien venía a comprar un curso vuelve a pedir entrar hacia el curso, no
+  // al panel de administración.
+  it('probar de nuevo vuelve a pedir entrar hacia donde se iba', async () => {
+    const ir = vi.spyOn(navegador, 'ir').mockImplementation(() => {});
+    sessionStorage.setItem('cursos.pedido-de-entrada', JSON.stringify({ verificador: 'v', estado: 'e1', volverA: '/c/guitarra' }));
+
+    abrir('/auth/vuelta?error=access_denied&state=e1');
+
+    expect(await screen.findByRole('heading', { name: 'No pudimos entrar' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Probar de nuevo' }));
+    await waitFor(() => expect(ir).toHaveBeenCalled());
+    expect(JSON.parse(sessionStorage.getItem('cursos.pedido-de-entrada')).volverA).toBe('/c/guitarra');
+  });
+
+  it('probar de nuevo no sigue un destino ajeno', async () => {
+    vi.spyOn(navegador, 'ir').mockImplementation(() => {});
+    sessionStorage.setItem('cursos.pedido-de-entrada', JSON.stringify({ verificador: 'v', estado: 'e1', volverA: '//evil.example' }));
+
+    abrir('/auth/vuelta?code=abc&state=otro');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Probar de nuevo' }));
+    await waitFor(() => expect(sessionStorage.getItem('cursos.pedido-de-entrada')).not.toBeNull());
+    expect(JSON.parse(sessionStorage.getItem('cursos.pedido-de-entrada')).volverA).toBe('/');
+  });
+
   it('salir revoca la sesión y vuelve a pedir entrar', async () => {
     conSesion();
     const pedidos = simularApi({ 'GET cursos/admin/paginas.php': { body: { paginas: [] } } });

@@ -383,17 +383,31 @@ export function crearSesion(entorno = {}) {
      * adónde seguir. Lanza un Error con un mensaje para mostrar si algo no da.
      */
     async completarLogin(params) {
-      const guardado = JSON.parse(sessionStorage.getItem(CLAVE_PEDIDO) || 'null');
+      let guardado = null;
+
+      try {
+        guardado = JSON.parse(sessionStorage.getItem(CLAVE_PEDIDO) || 'null');
+      } catch (e) {
+        guardado = null;
+      }
+
       sessionStorage.removeItem(CLAVE_PEDIDO);
 
+      // Si algo no da, el error lleva adónde se iba: "Probar de nuevo" vuelve
+      // a pedir entrar hacia ahí (el curso que se estaba por comprar), no a
+      // otro lado.
+      const fallo = (mensaje) => Object.assign(new Error(mensaje), {
+        volverA: rutaSegura(guardado && guardado.volverA),
+      });
+
       if (params.get('error')) {
-        throw new Error('No pudimos entrar con tu cuenta de Rezon.ar. Probá de nuevo.');
+        throw fallo('No pudimos entrar con tu cuenta de Rezon.ar. Probá de nuevo.');
       }
 
       const codigo = params.get('code');
 
       if (!guardado || !codigo || params.get('state') !== guardado.estado) {
-        throw new Error('El pedido para entrar venció o no es de esta pestaña. Probá de nuevo.');
+        throw fallo('El pedido para entrar venció o no es de esta pestaña. Probá de nuevo.');
       }
 
       const { ok, cuerpo } = await pedirToken({
@@ -404,7 +418,7 @@ export function crearSesion(entorno = {}) {
       });
 
       if (!ok || !cuerpo.access_token) {
-        throw new Error('No pudimos terminar de entrar. Probá de nuevo.');
+        throw fallo('No pudimos terminar de entrar. Probá de nuevo.');
       }
 
       guardar(cuerpo);
